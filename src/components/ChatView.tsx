@@ -114,6 +114,76 @@ function pickSupportedAudioMime(): string {
   return '';
 }
 
+function encodeMono16BitWav(samples: Float32Array, sampleRate: number): Blob {
+  const dataLength = samples.length * 2;
+  const buffer = new ArrayBuffer(44 + dataLength);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // 16-bit
+  writeStr(36, 'data');
+  view.setUint32(40, dataLength, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+async function convertAudioBlobToWav16kMono(
+  blob: Blob
+): Promise<{ blob: Blob; mimeType: string; sampleRate: number } | null> {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const OfflineCtx =
+    window.OfflineAudioContext ||
+    (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+      .webkitOfflineAudioContext;
+  if (!AudioCtx || !OfflineCtx) return null;
+
+  const ctx = new AudioCtx();
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    const targetRate = 16000;
+    const frameCount = Math.max(1, Math.ceil(decoded.duration * targetRate));
+    const offline = new OfflineCtx(1, frameCount, targetRate);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start(0);
+    const rendered = await offline.startRendering();
+    const channelData = rendered.getChannelData(0);
+    const wavBlob = encodeMono16BitWav(channelData, targetRate);
+    return { blob: wavBlob, mimeType: 'audio/wav', sampleRate: targetRate };
+  } catch {
+    return null;
+  } finally {
+    void ctx.close().catch(() => {});
+  }
+}
+
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -313,10 +383,18 @@ export function ChatView({
 
           setIsPolishingVoice(true);
           try {
-            const mimeType = recorder.mimeType || chosenMime || 'audio/webm';
-            const blob = new Blob(chunks, { type: mimeType });
-            const audioBase64 = await blobToBase64(blob);
-            const result = await polishVoiceInput({ audioBase64, mimeType });
+            const rawMime = recorder.mimeType || chosenMime || 'audio/webm';
+            const rawBlob = new Blob(chunks, { type: rawMime });
+            const converted = await convertAudioBlobToWav16kMono(rawBlob);
+            const uploadBlob = converted ? converted.blob : rawBlob;
+            const uploadMime = converted ? converted.mimeType : rawMime;
+            const sampleRate = converted ? converted.sampleRate : 16000;
+            const audioBase64 = await blobToBase64(uploadBlob);
+            const result = await polishVoiceInput({
+              audioBase64,
+              mimeType: uploadMime,
+              sampleRate,
+            });
             if (!result.text) {
               setError('未能识别到有效语音，请重试。');
             } else {

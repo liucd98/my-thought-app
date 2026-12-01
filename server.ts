@@ -1,9 +1,11 @@
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import WebSocket from 'ws';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -13,12 +15,13 @@ const PORT = Number(process.env.PORT) || 3000;
 
 // Volcengine Ark (中国大陆版火山引擎方舟) configuration — active automatically when ARK_API_KEY is set in Secrets
 const DEFAULT_ARK_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3';
+const DEFAULT_VOLC_ASR_WS_URL = 'wss://openspeech.bytedance.com/api/v3/speech-to-text/realtime';
 const ARK_PRIMARY_MODEL =
   process.env.ARK_PRIMARY_MODEL?.trim() || 'deepseek-v4-1-flash-economy-261017';
 const ARK_FALLBACK_MODEL =
   process.env.ARK_FALLBACK_MODEL?.trim() || 'deepseek-v4-1-flash-261017';
 const ARK_ASR_MODEL =
-  process.env.ARK_ASR_MODEL?.trim() || 'Doubao_Seed_ASR_Streaming_2.02000001219257344610';
+  process.env.ARK_ASR_MODEL?.trim() || 'seed-asr-realtime-2.0';
 const ARK_VISION_MODEL = process.env.ARK_VISION_MODEL?.trim() || '';
 
 // Gemini fallback models (used if ARK_API_KEY is not configured yet, or for optional URL/multimodal fallback)
@@ -1256,60 +1259,355 @@ async function streamArkChat(params: {
   return fullText;
 }
 
-async function transcribeAudioViaArk(audioBase64: string, mimeType: string): Promise<string> {
-  const apiKey = getArkApiKey();
+function getVolcAsrApiKey(): string {
+  return process.env.VOLC_SPEECH_API_KEY?.trim() || getArkApiKey();
+}
+
+function getVolcAsrWsUrl(): string {
+  const raw = process.env.VOLC_ASR_WS_URL?.trim();
+  if (!raw) return DEFAULT_VOLC_ASR_WS_URL;
+  try {
+    const parsed = new URL(raw);
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      parsed.protocol !== 'wss:' ||
+      parsed.username ||
+      parsed.password ||
+      !hostname ||
+      hostname === 'localhost' ||
+      hostname.endsWith('.local') ||
+      hostname.endsWith('.internal') ||
+      (net.isIP(hostname) !== 0 && isPrivateOrReservedIp(hostname))
+    ) {
+      return DEFAULT_VOLC_ASR_WS_URL;
+    }
+    return raw;
+  } catch {
+    return DEFAULT_VOLC_ASR_WS_URL;
+  }
+}
+
+function extractWavPcmData(buf: Buffer): { pcm: Buffer; sampleRate: number } | null {
+  if (buf.length < 44) return null;
+  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
+    return null;
+  }
+
+  let offset = 12;
+  let audioFormat = 0;
+  let channels = 0;
+  let sampleRate = 16000;
+  let bitsPerSample = 0;
+
+  while (offset + 8 <= buf.length) {
+    const chunkId = buf.toString('ascii', offset, offset + 4);
+    const chunkSize = buf.readUInt32LE(offset + 4);
+    const chunkStart = offset + 8;
+    const chunkEnd = Math.min(buf.length, chunkStart + chunkSize);
+
+    if (chunkId === 'fmt ' && chunkStart + 16 <= buf.length) {
+      audioFormat = buf.readUInt16LE(chunkStart);
+      channels = buf.readUInt16LE(chunkStart + 2);
+      sampleRate = buf.readUInt32LE(chunkStart + 4);
+      bitsPerSample = buf.readUInt16LE(chunkStart + 14);
+    } else if (chunkId === 'data') {
+      if (audioFormat === 1 && channels === 1 && bitsPerSample === 16 && chunkEnd > chunkStart) {
+        return {
+          pcm: buf.subarray(chunkStart, chunkEnd),
+          sampleRate: sampleRate >= 8000 && sampleRate <= 48000 ? sampleRate : 16000,
+        };
+      }
+      return null;
+    }
+
+    offset = chunkStart + chunkSize + (chunkSize % 2);
+  }
+  return null;
+}
+
+async function transcribeAudioViaVolcRealtime(
+  audioBase64: string,
+  mimeType: string,
+  requestedSampleRate = 16000
+): Promise<string> {
+  const apiKey = getVolcAsrApiKey();
   if (!apiKey) {
     throw Object.assign(new Error('MISSING_ARK_API_KEY'), { statusCode: 500, isArk: true });
   }
 
-  const extMap: Record<string, string> = {
-    'audio/webm': 'webm',
-    'audio/mp4': 'mp4',
-    'audio/mpeg': 'mp3',
-    'audio/mp3': 'mp3',
-    'audio/ogg': 'ogg',
-    'audio/wav': 'wav',
-    'audio/aac': 'aac',
-    'audio/x-m4a': 'm4a',
-  };
-  const ext = extMap[mimeType] || 'webm';
-  const audioBuffer = Buffer.from(audioBase64, 'base64');
-  const formData = new FormData();
-  formData.append('file', new Blob([audioBuffer], { type: mimeType }), `voice.${ext}`);
-  formData.append('model', ARK_ASR_MODEL);
-  formData.append('language', 'zh');
+  const rawBuffer = Buffer.from(audioBase64, 'base64');
+  let formatType: 'pcm' | 'wav' | 'mp3' | 'ogg' | null = null;
+  let rate = Number.isFinite(requestedSampleRate)
+    ? Math.max(8000, Math.min(48000, Math.round(requestedSampleRate)))
+    : 16000;
+  let payloadBuffer: Buffer = rawBuffer;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
-  try {
-    const response = await fetch(`${getArkBaseUrl()}/audio/transcriptions`, {
-      method: 'POST',
-      signal: controller.signal,
+  if (mimeType === 'audio/pcm') {
+    formatType = 'pcm';
+  } else if (mimeType === 'audio/wav' || mimeType === 'audio/x-wav') {
+    const parsedWav = extractWavPcmData(rawBuffer);
+    if (parsedWav) {
+      formatType = 'pcm';
+      rate = parsedWav.sampleRate;
+      payloadBuffer = parsedWav.pcm;
+    } else {
+      formatType = 'wav';
+    }
+  } else if (mimeType === 'audio/mpeg' || mimeType === 'audio/mp3') {
+    formatType = 'mp3';
+  } else if (mimeType === 'audio/ogg') {
+    formatType = 'ogg';
+  }
+
+  if (!formatType) {
+    throw Object.assign(
+      new Error(`UNSUPPORTED_VOLC_ASR_FORMAT: ${mimeType}`),
+      { statusCode: 400, isArk: true }
+    );
+  }
+
+  // Official Realtime API model is fixed as "seed-asr-realtime-2.0" unless explicitly overridden with a valid Realtime model name
+  const asrModel = ARK_ASR_MODEL.startsWith('Doubao_Seed_ASR_Streaming')
+    ? 'seed-asr-realtime-2.0'
+    : ARK_ASR_MODEL;
+
+  const wsUrl = getVolcAsrWsUrl();
+
+  return await new Promise<string>((resolve, reject) => {
+    let settled = false;
+    let sessionCreated = false;
+    let streamingAborted = false;
+    let lastEventError: { code?: string; message?: string } | null = null;
+
+    const itemOrder: string[] = [];
+    const completedByItem = new Map<string, string>();
+    const partialByItem = new Map<string, string>();
+
+    const ws = new WebSocket(wsUrl, {
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        'X-Api-Key': apiKey,
       },
-      body: formData,
+      handshakeTimeout: 8000,
     });
 
-    const text = await response.text();
-    if (!response.ok) {
-      throw parseArkErrorPayload(response.status, text);
-    }
+    const finish = (err: Error | null, text = '') => {
+      if (settled) return;
+      settled = true;
+      streamingAborted = true;
+      clearTimeout(overallTimer);
+      try {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
+      } catch {
+        // Ignore close errors
+      }
+      if (err) reject(err);
+      else resolve(text);
+    };
 
-    try {
-      const parsed = JSON.parse(text) as { text?: string };
-      return (parsed.text ?? '').trim();
-    } catch {
-      return text.trim();
-    }
-  } catch (err) {
-    if ((err as { name?: string })?.name === 'AbortError') {
-      throw Object.assign(new Error('TIMEOUT_EXCEEDED'), { statusCode: 504, isArk: true });
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+    const overallTimer = setTimeout(() => {
+      const assembled = assembleTranscript();
+      if (assembled) {
+        finish(null, assembled);
+      } else {
+        finish(Object.assign(new Error('TIMEOUT_EXCEEDED'), { statusCode: 504, isArk: true }));
+      }
+    }, 24000);
+
+    const recordItemId = (itemId: string | undefined) => {
+      if (itemId && !itemOrder.includes(itemId)) {
+        itemOrder.push(itemId);
+      }
+    };
+
+    const assembleTranscript = (): string => {
+      const parts: string[] = [];
+      for (const id of itemOrder) {
+        const text = (completedByItem.get(id) ?? partialByItem.get(id) ?? '').trim();
+        if (text) parts.push(text);
+      }
+      if (parts.length === 0) {
+        for (const text of completedByItem.values()) {
+          if (text.trim()) parts.push(text.trim());
+        }
+      }
+      if (parts.length === 0) {
+        for (const text of partialByItem.values()) {
+          if (text.trim()) parts.push(text.trim());
+        }
+      }
+      return parts.join('').trim();
+    };
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify(payload));
+    };
+
+    const streamAudioAndClose = async () => {
+      // Official spec recommends 20-100ms chunks via input_audio_buffer.append
+      const bytesPer100Ms = formatType === 'pcm' ? Math.max(1600, Math.round((rate * 2) / 10)) : 6400;
+      const chunkSize = Math.min(16384, bytesPer100Ms);
+      // Append 240ms of trailing silence for raw PCM so Server VAD cleanly finalizes the tail syllable
+      const streamBuf =
+        formatType === 'pcm'
+          ? Buffer.concat([payloadBuffer, Buffer.alloc(Math.round((rate * 2) * 0.24))])
+          : payloadBuffer;
+
+      for (let offset = 0; offset < streamBuf.length; offset += chunkSize) {
+        if (streamingAborted || ws.readyState !== WebSocket.OPEN) return;
+        const slice = streamBuf.subarray(offset, Math.min(streamBuf.length, offset + chunkSize));
+        sendEvent({
+          type: 'input_audio_buffer.append',
+          event_id: `evt_append_${crypto.randomUUID()}`,
+          audio: slice.toString('base64'),
+        });
+        // Smooth pacing (12ms per chunk) keeps WebSocket frame flow steady without slow realtime blocking
+        await new Promise((r) => setTimeout(r, 12));
+      }
+
+      if (streamingAborted || ws.readyState !== WebSocket.OPEN) return;
+      // Per official spec: send session.close and wait for session.closed before disconnecting
+      sendEvent({
+        type: 'session.close',
+        event_id: `evt_close_${crypto.randomUUID()}`,
+      });
+    };
+
+    ws.on('open', () => {
+      sendEvent({
+        type: 'session.create',
+        event_id: `evt_create_${crypto.randomUUID()}`,
+        session: {
+          type: 'transcription',
+          audio: {
+            input: {
+              format: {
+                type: formatType,
+                rate,
+              },
+              transcription: {
+                model: asrModel,
+                delay: 'high',
+              },
+              turn_detection: {
+                type: 'server_vad',
+                silence_duration_ms: 800,
+              },
+            },
+          },
+        },
+      });
+    });
+
+    ws.on('message', (rawData) => {
+      let msg: {
+        type?: string;
+        item_id?: string;
+        transcript?: string;
+        partial_transcript?: string;
+        error?: { code?: string; message?: string; type?: string };
+      };
+      try {
+        const text = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
+        msg = JSON.parse(text);
+      } catch {
+        return;
+      }
+
+      switch (msg.type) {
+        case 'session.created': {
+          sessionCreated = true;
+          void streamAudioAndClose();
+          break;
+        }
+        case 'input_audio_buffer.speech_started':
+        case 'input_audio_buffer.committed': {
+          recordItemId(msg.item_id);
+          break;
+        }
+        case 'conversation.item.input_audio_transcription.partial': {
+          if (msg.item_id && typeof msg.partial_transcript === 'string') {
+            recordItemId(msg.item_id);
+            partialByItem.set(msg.item_id, msg.partial_transcript);
+          }
+          break;
+        }
+        case 'conversation.item.input_audio_transcription.completed': {
+          if (msg.item_id && typeof msg.transcript === 'string') {
+            recordItemId(msg.item_id);
+            completedByItem.set(msg.item_id, msg.transcript);
+          }
+          break;
+        }
+        case 'session.closed': {
+          finish(null, assembleTranscript());
+          break;
+        }
+        case 'session.failed': {
+          const code = msg.error?.code || 'SESSION_FAILED';
+          const detail = msg.error?.message || '火山引擎实时语音识别会话失败';
+          finish(
+            Object.assign(new Error(`[${code}] ${detail}`), {
+              statusCode: code.toLowerCase().includes('auth') ? 401 : 502,
+              isArk: true,
+            })
+          );
+          break;
+        }
+        case 'error': {
+          lastEventError = msg.error || { message: 'Unknown ASR error' };
+          if (!sessionCreated) {
+            const code = lastEventError.code || 'ASR_ERROR';
+            const detail = lastEventError.message || '语音识别参数校验失败';
+            finish(
+              Object.assign(new Error(`[${code}] ${detail}`), {
+                statusCode: 400,
+                isArk: true,
+              })
+            );
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    });
+
+    ws.on('unexpected-response', (_req, res) => {
+      const status = res.statusCode || 502;
+      let body = '';
+      res.on('data', (chunk) => {
+        if (body.length < 500) body += String(chunk);
+      });
+      res.on('end', () => {
+        finish(parseArkErrorPayload(status, body));
+      });
+    });
+
+    ws.on('error', (err) => {
+      finish(Object.assign(new Error(err.message || 'WS_CONNECTION_ERROR'), { statusCode: 502, isArk: true }));
+    });
+
+    ws.on('close', () => {
+      if (!settled) {
+        const assembled = assembleTranscript();
+        if (assembled) {
+          finish(null, assembled);
+        } else if (lastEventError) {
+          finish(
+            Object.assign(
+              new Error(`[${lastEventError.code || 'ASR_ERROR'}] ${lastEventError.message || '语音识别失败'}`),
+              { statusCode: 502, isArk: true }
+            )
+          );
+        } else {
+          finish(null, '');
+        }
+      }
+    });
+  });
 }
 
 function getArkModelAttempts(tier: 'primary' | 'high', hasImages = false): Array<{
@@ -2041,18 +2339,24 @@ async function startServer() {
   app.post('/api/voice/polish', async (req: Request, res: Response) => {
     const rawTextInput = sanitizeText(req.body?.rawText, 6000);
     const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
-    const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.split(';')[0].trim() : 'audio/webm';
+    const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.split(';')[0].trim().toLowerCase() : 'audio/wav';
+    const sampleRate =
+      typeof req.body?.sampleRate === 'number' && Number.isFinite(req.body.sampleRate)
+        ? req.body.sampleRate
+        : 16000;
     const allowedAudioMimes = new Set([
-      'audio/webm',
-      'audio/mp4',
+      'audio/pcm',
+      'audio/wav',
+      'audio/x-wav',
       'audio/mpeg',
       'audio/mp3',
       'audio/ogg',
-      'audio/wav',
+      'audio/webm',
+      'audio/mp4',
       'audio/aac',
       'audio/x-m4a',
     ]);
-    const mimeType = allowedAudioMimes.has(rawMime) ? rawMime : 'audio/webm';
+    const mimeType = allowedAudioMimes.has(rawMime) ? rawMime : 'audio/wav';
 
     if (!rawTextInput && !audioBase64) {
       res.status(400).json({ error: '未收到语音内容，请按住说话后再松开。' });
@@ -2066,31 +2370,32 @@ async function startServer() {
 
     try {
       const useArk = hasArkConfig();
+      const hasVolcAsr = Boolean(getVolcAsrApiKey());
       const geminiAi = tryCreateGenAIClient();
-      if (!useArk && !geminiAi) {
+      if (!useArk && !hasVolcAsr && !geminiAi) {
         createGenAIClient();
       }
 
       let transcript = rawTextInput;
 
       if (!transcript && audioBase64) {
-        let transcribed = false;
+        let volcAsrSucceeded = false;
+        let volcAsrError: unknown = null;
 
-        if (useArk) {
+        if (hasVolcAsr) {
           try {
-            transcript = await transcribeAudioViaArk(audioBase64, mimeType);
-            if (transcript) {
-              transcribed = true;
-            }
-          } catch {
-            // Fall through to Gemini audio fallback if available (e.g., if Doubao ASR resource requires OpenSpeech WebSocket)
+            transcript = await transcribeAudioViaVolcRealtime(audioBase64, mimeType, sampleRate);
+            volcAsrSucceeded = true;
+          } catch (err) {
+            volcAsrError = err;
+            // Fall through to Gemini audio fallback if available (e.g., before VOLC_SPEECH_API_KEY is configured)
           }
         }
 
-        if (!transcribed && geminiAi) {
+        if (!volcAsrSucceeded && geminiAi && mimeType !== 'audio/pcm') {
           const audioPart = {
             inlineData: {
-              mimeType,
+              mimeType: mimeType === 'audio/x-wav' ? 'audio/wav' : mimeType,
               data: audioBase64,
             },
           };
@@ -2102,14 +2407,13 @@ async function startServer() {
                 contents: {
                   parts: [
                     audioPart,
-                    { text: '请准确逐字转写这段语音（中文或中英夹杂），仅输出转写内容，不要解释。' },
+                    { text: '请准确逐字转写这段语音（中文或中英夹杂），仅输出转写内容，不要解释。如果没有清晰人声请输出空内容。' },
                   ],
                 },
               }),
               10000
             );
             transcript = (transcribeRes.text ?? '').trim();
-            transcribed = Boolean(transcript);
           } catch {
             // If transcription model is temporarily unavailable, polish directly from audio via flash-lite
             const directPolish = await runWithRetryAndFallback(
@@ -2123,7 +2427,7 @@ async function startServer() {
                   contents: {
                     parts: [
                       audioPart,
-                      { text: '请先听懂这段语音，再直接输出去除语气词后的规范文字或 Markdown 无序列表要点。' },
+                      { text: '请先听懂这段语音，再直接输出去除语气词后的规范文字或 Markdown 无序列表要点。若没有清晰人声，请仅返回空字符串。' },
                     ],
                   },
                   config: {
@@ -2141,11 +2445,17 @@ async function startServer() {
             res.json({ text: polishedDirect });
             return;
           }
-        } else if (!transcribed && useArk) {
-          res.status(502).json({
-            error:
-              '火山引擎语音转写接口暂未返回结果（若该豆包流式 ASR 资源需走火山语音 WebSocket 鉴权，请保留浏览器实时识别或配置 GEMINI_API_KEY 作为音频转写兜底）。',
-          });
+        } else if (!volcAsrSucceeded && hasVolcAsr && volcAsrError) {
+          const status = (volcAsrError as { statusCode?: number })?.statusCode;
+          if (status === 401 || status === 403) {
+            res.status(status).json({
+              error:
+                '豆包语音实时识别鉴权失败：请在 Settings > Secrets 中配置豆包语音控制台的 VOLC_SPEECH_API_KEY（火山方舟的 ARK_API_KEY 与豆包语音 OpenSpeech API Key 相互独立）。',
+            });
+            return;
+          }
+          const { status: errStatus, message } = formatAiError(volcAsrError);
+          res.status(errStatus).json({ error: message });
           return;
         }
       }

@@ -206,9 +206,10 @@ export async function polishVoiceInput(payload: {
   rawText?: string;
   audioBase64?: string;
   mimeType?: string;
+  sampleRate?: number;
 }): Promise<{ text: string; rawTranscript?: string }> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 18000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 30000);
 
   try {
     const response = await fetch('/api/voice/polish', {
