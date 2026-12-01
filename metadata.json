@@ -1,0 +1,6 @@
+{
+  "name": "思绪 · 极简灵感笔记",
+  "description": "极简克制的个人思维与灵感对话记录应用，通过 AI 犀利追问拓展思路，一键自动总结并归档至本地想法库。",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
