@@ -191,7 +191,20 @@ export interface ViewpointDocumentContent {
 
 export interface ViewpointSourceRef {
   recordId: string;
+  pointId?: string;
   title: string;
+}
+
+export interface LibraryViewpointItem {
+  id: string;
+  recordId: string;
+  recordTitle: string;
+  createdAt: number;
+  tags: string[];
+  theme?: string;
+  claim: string;
+  context: string;
+  kind: 'chat' | 'article';
 }
 
 export interface ViewpointVersionSnapshot {

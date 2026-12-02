@@ -1,4 +1,5 @@
-import { BookOpen, Brain, Layers, Plus, Settings } from 'lucide-react';
+import { BookOpen, Brain, FileText, Layers, Plus, Settings } from 'lucide-react';
+import { motion } from 'motion/react';
 import { NavTab } from '../types';
 
 interface NavigationProps {
@@ -38,7 +39,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => onSelectTab('records')}
-          className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1A]/20 rounded-md"
+          className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1A]/20 rounded-md cursor-pointer"
         >
           <span className="font-editorial text-[22px] font-semibold tracking-tight text-[#1C1C1A] whitespace-nowrap">
             思绪
@@ -47,23 +48,25 @@ export function Sidebar({
       </div>
 
       <div className="px-4 mb-5 space-y-2">
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.97 }}
           onClick={onNewInspiration}
-          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[14px] font-medium flex items-center justify-center gap-2 hover:bg-[#32322E] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[14px] font-medium flex items-center justify-center gap-2 hover:bg-[#32322E] transition-colors cursor-pointer whitespace-nowrap"
         >
           <Plus className="w-4 h-4 shrink-0" strokeWidth={2.2} />
           <span>新建灵感</span>
-        </button>
+        </motion.button>
 
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.97 }}
           onClick={onDeconstructArticle}
-          className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#E2E2DC] text-[#1C1C1A] text-[13.5px] font-medium flex items-center justify-center gap-1.5 hover:border-[#1C1C1A] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+          className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white border border-[#E2E2DC] text-[#1C1C1A] text-[13.5px] font-medium flex items-center justify-center gap-1.5 hover:border-[#1C1C1A] transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Plus className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+          <FileText className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
           <span>拆解文章/观点</span>
-        </button>
+        </motion.button>
       </div>
 
       <nav className="flex-1 px-3 space-y-1" aria-label="主导航">
@@ -76,14 +79,24 @@ export function Sidebar({
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl flex items-center gap-3 text-[14px] transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative w-full min-h-[42px] px-3.5 py-2 rounded-xl flex items-center gap-3 text-[14px] transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? 'bg-[#ECECE7] text-[#1C1C1A] font-medium'
-                  : 'text-[#666660] hover:text-[#1C1C1A] hover:bg-[#F2F2EE]'
+                  ? 'text-[#1C1C1A] font-medium'
+                  : 'text-[#666660] hover:text-[#1C1C1A] hover:bg-[#F2F2EE]/70'
               }`}
             >
-              <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={isActive ? 2 : 1.75} />
-              <span>{item.label}</span>
+              {isActive && (
+                <motion.span
+                  layoutId="desktop-sidebar-active"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="absolute inset-0 rounded-xl bg-[#ECECE7]"
+                />
+              )}
+              <Icon
+                className="relative z-10 w-[18px] h-[18px] shrink-0"
+                strokeWidth={isActive ? 2 : 1.75}
+              />
+              <span className="relative z-10">{item.label}</span>
             </button>
           );
         })}
@@ -109,7 +122,7 @@ export function MobileBottomNav({
       aria-label="底部导航"
       className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FBFBF9]/95 backdrop-blur-md border-t border-[#E6E6E2] pb-safe"
     >
-      <div className="grid grid-cols-4 h-[54px] max-w-lg mx-auto">
+      <div className="grid grid-cols-4 h-[52px] max-w-lg mx-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -119,12 +132,29 @@ export function MobileBottomNav({
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors cursor-pointer ${
                 isActive ? 'text-[#1C1C1A]' : 'text-[#8E8E87] active:text-[#1C1C1A]'
               }`}
             >
-              <Icon className="w-[20px] h-[20px]" strokeWidth={isActive ? 2.1 : 1.7} />
-              <span className={`text-[11px] leading-none whitespace-nowrap ${isActive ? 'font-medium' : 'font-normal'}`}>
+              {isActive && (
+                <motion.span
+                  layoutId="mobile-nav-indicator"
+                  transition={{ type: 'spring', stiffness: 480, damping: 34 }}
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2.5px] rounded-full bg-[#1C1C1A]"
+                />
+              )}
+              <motion.span
+                animate={{ scale: isActive ? 1.06 : 1, y: isActive ? -0.5 : 0 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                className="flex items-center justify-center"
+              >
+                <Icon className="w-[20px] h-[20px]" strokeWidth={isActive ? 2.15 : 1.7} />
+              </motion.span>
+              <span
+                className={`text-[11px] leading-none whitespace-nowrap ${
+                  isActive ? 'font-medium' : 'font-normal'
+                }`}
+              >
                 {item.mobileLabel}
               </span>
             </button>

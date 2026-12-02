@@ -15,34 +15,38 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
-import React, { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArticleExtractError,
   extractArticlePoints,
   refineArticlePoint,
-  requestArticleArchiveMeta,
 } from '../api';
 import {
   ACCEPTED_IMAGE_TYPES,
   MAX_IMAGES_PER_MESSAGE,
   processImageFile,
 } from '../imageUtils';
-import { generateId } from '../storage';
 import {
   AgentMemoryState,
   ArticleDeconstructPoint,
   ArticlePointStatus,
-  ArticleSynthesizeResult,
   ChatImage,
   ThoughtRecord,
 } from '../types';
+
+export interface ArticleBackgroundArchivePayload {
+  sourceTitle: string;
+  sourceUrl?: string;
+  sourceText: string;
+  points: ArticleDeconstructPoint[];
+}
 
 interface ArticleDeconstructViewProps {
   memory: AgentMemoryState;
   records: ThoughtRecord[];
   onClose: () => void;
-  onComplete: (record: ThoughtRecord, newMemories: ArticleSynthesizeResult['newMemories']) => void;
+  onArchiveInBackground: (payload: ArticleBackgroundArchivePayload) => void;
 }
 
 type Step = 'input' | 'review';
@@ -80,9 +84,8 @@ function buildDirectPointsMarkdown(keptPoints: ArticleDeconstructPoint[]): strin
 }
 
 export function ArticleDeconstructView({
-  memory,
   onClose,
-  onComplete,
+  onArchiveInBackground,
 }: ArticleDeconstructViewProps) {
   const [step, setStep] = useState<Step>('input');
   const [rawInput, setRawInput] = useState('');
@@ -91,6 +94,7 @@ export function ArticleDeconstructView({
   const [urlFetchWarning, setUrlFetchWarning] = useState<string | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
+  const [extractElapsedSec, setExtractElapsedSec] = useState(0);
 
   const [sourceTitle, setSourceTitle] = useState('');
   const [sourceText, setSourceText] = useState('');
@@ -110,11 +114,28 @@ export function ArticleDeconstructView({
   const [isGeneratingNewPoint, setIsGeneratingNewPoint] = useState(false);
   const [newPointError, setNewPointError] = useState<string | null>(null);
 
-  const [isArchiving, setIsArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const extractAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!isExtracting) {
+      setExtractElapsedSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setExtractElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isExtracting]);
+
+  useEffect(() => {
+    return () => {
+      extractAbortRef.current?.abort();
+    };
+  }, []);
 
   const trimmedInput = rawInput.trim();
   const detectedLink = useMemo(() => detectShareLinkInText(trimmedInput), [trimmedInput]);
@@ -180,12 +201,22 @@ export function ArticleDeconstructView({
     }
   };
 
+  const handleCancelExtract = () => {
+    extractAbortRef.current?.abort();
+    extractAbortRef.current = null;
+    setIsExtracting(false);
+  };
+
   const handleExtract = async () => {
     if (!canExtract || isExtracting) return;
 
     setExtractError(null);
     setUrlFetchWarning(null);
     setIsExtracting(true);
+    setExtractElapsedSec(0);
+
+    const controller = new AbortController();
+    extractAbortRef.current = controller;
 
     try {
       const result = await extractArticlePoints(
@@ -198,7 +229,8 @@ export function ArticleDeconstructView({
           : {
               input: trimmedInput || undefined,
               images: screenshots.length > 0 ? screenshots : undefined,
-            }
+            },
+        controller.signal
       );
 
       setSourceTitle(result.sourceTitle);
@@ -223,6 +255,7 @@ export function ArticleDeconstructView({
       setArchiveError(null);
       setStep('review');
     } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
       if (err instanceof ArticleExtractError && err.code === 'URL_FETCH_FAILED') {
         if (err.url) {
           setSavedUrl(err.url);
@@ -239,6 +272,9 @@ export function ArticleDeconstructView({
       }
     } finally {
       setIsExtracting(false);
+      if (extractAbortRef.current === controller) {
+        extractAbortRef.current = null;
+      }
     }
   };
 
@@ -269,7 +305,7 @@ export function ArticleDeconstructView({
 
   const handleRefinePoint = async (point: ArticleDeconstructPoint) => {
     const feedback = point.userNote.trim();
-    if (!feedback || refiningIds[point.id] || isArchiving) return;
+    if (!feedback || refiningIds[point.id]) return;
 
     setRefiningIds((prev) => ({ ...prev, [point.id]: true }));
     setRefineErrors((prev) => {
@@ -361,7 +397,7 @@ export function ArticleDeconstructView({
 
   const handleAddNewPoint = async () => {
     const feedback = newPointIdea.trim();
-    if (!feedback || isGeneratingNewPoint || isArchiving) return;
+    if (!feedback || isGeneratingNewPoint) return;
 
     setIsGeneratingNewPoint(true);
     setNewPointError(null);
@@ -394,8 +430,8 @@ export function ArticleDeconstructView({
     }
   };
 
-  const handleDirectArchive = async () => {
-    if (isArchiving || stats.refiningCount > 0 || isGeneratingNewPoint) return;
+  const handleDirectArchive = () => {
+    if (stats.refiningCount > 0 || isGeneratingNewPoint) return;
 
     const keptPoints = points.filter((p) => p.status !== 'ignore');
     if (keptPoints.length === 0) {
@@ -403,43 +439,6 @@ export function ArticleDeconstructView({
       return;
     }
 
-    setIsArchiving(true);
-    setArchiveError(null);
-
-    const existingMemoryTexts = [
-      ...memory.dynamicMemories.map((m) => m.content),
-      memory.identity.profession,
-      memory.identity.personality,
-    ].filter(Boolean);
-
-    let title = sourceTitle || '文章观点拆解';
-    let tags = ['文章拆解'];
-    let summary = keptPoints
-      .slice(0, 2)
-      .map((p) => p.claim)
-      .join('；');
-    let newMemories: ArticleSynthesizeResult['newMemories'] = [];
-
-    try {
-      const meta = await requestArticleArchiveMeta({
-        sourceTitle,
-        points: keptPoints.map((p) => ({
-          theme: p.theme,
-          claim: p.claim,
-          context: p.context,
-        })),
-        autoLearn: memory.enabled && memory.autoLearn,
-        existingMemories: existingMemoryTexts,
-      });
-      title = meta.title || title;
-      tags = meta.tags.length > 0 ? meta.tags : tags;
-      summary = meta.summary || summary;
-      newMemories = meta.newMemories;
-    } catch {
-      // Fallback cleanly to local metadata so archiving is instant and never blocks
-    }
-
-    const now = Date.now();
     const cleanedKeptPoints: ArticleDeconstructPoint[] = keptPoints.map((p) => ({
       id: p.id,
       ...(p.theme ? { theme: p.theme } : {}),
@@ -449,42 +448,13 @@ export function ArticleDeconstructView({
       userNote: '',
     }));
 
-    const markdownText = buildDirectPointsMarkdown(cleanedKeptPoints);
-
-    const record: ThoughtRecord = {
-      id: generateId(),
-      title,
-      summary,
-      tags,
-      kind: 'article',
-      articleMeta: {
-        sourceTitle: sourceTitle || title,
-        sourceUrl: isSafeHttpUrl(savedUrl) ? savedUrl : undefined,
-        sourceExcerpt: sourceText.slice(0, 2000),
-        structuredContent: markdownText,
-        missedInsights: [],
-        points: cleanedKeptPoints,
-      },
-      messages: [
-        {
-          id: generateId(),
-          role: 'user',
-          text: `拆解文章：《${sourceTitle || title}》`,
-          timestamp: now - 1000,
-        },
-        {
-          id: generateId(),
-          role: 'model',
-          text: markdownText,
-          timestamp: now,
-        },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    setIsArchiving(false);
-    onComplete(record, newMemories);
+    // Hand off immediately to App-level background archiving so user exits right away without waiting
+    onArchiveInBackground({
+      sourceTitle: sourceTitle || '文章观点拆解',
+      sourceUrl: isSafeHttpUrl(savedUrl) ? savedUrl : undefined,
+      sourceText,
+      points: cleanedKeptPoints,
+    });
   };
 
   const handleBackToInput = () => {
@@ -495,17 +465,40 @@ export function ArticleDeconstructView({
     }
   };
 
+  const extractionStageLabel = useMemo(() => {
+    if (extractElapsedSec < 5) {
+      return detectedLink && screenshots.length === 0
+        ? '正在多通道读取链接全文…'
+        : '正在通读全文内容…';
+    }
+    if (extractElapsedSec < 16) {
+      return '正在按独立逻辑脉络归类提炼…';
+    }
+    if (extractElapsedSec < 35) {
+      return '篇幅较长，正在逐条打磨大白话详解…';
+    }
+    return '长文深度整理中，请稍候片刻…';
+  }, [extractElapsedSec, detectedLink, screenshots.length]);
+
   return (
-    <div className="fixed inset-0 z-40 bg-[#F7F7F5] flex flex-col">
+    <motion.div
+      initial={{ opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 14 }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      className="fixed inset-0 z-40 bg-[#F7F7F5] flex flex-col"
+    >
       {/* Compact Sticky Top Bar */}
       <header className="h-[52px] shrink-0 bg-[#FBFBF9]/95 backdrop-blur-md border-b border-[#E6E6E2] px-3 sm:px-6 flex items-center justify-between gap-3">
         <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
-            onClick={onClose}
-            disabled={isExtracting || isArchiving}
+            onClick={() => {
+              extractAbortRef.current?.abort();
+              onClose();
+            }}
             aria-label="返回记录列表"
-            className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] transition-colors cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -519,8 +512,7 @@ export function ArticleDeconstructView({
             <button
               type="button"
               onClick={handleBackToInput}
-              disabled={isArchiving}
-              className="min-h-[38px] px-3 rounded-xl text-[13px] text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] disabled:opacity-40 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] px-3 rounded-xl text-[13px] text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>更换原文</span>
@@ -683,30 +675,57 @@ export function ArticleDeconstructView({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleExtract}
-                  disabled={!canExtract || isExtracting}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#32322E] disabled:opacity-40 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
-                >
-                  {isExtracting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>
-                        {detectedLink && screenshots.length === 0
-                          ? '多通道解析链接并提取中…'
-                          : 'AI 提取中…'}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      <span>AI 提取</span>
-                    </>
+                <div className="flex items-center gap-2">
+                  {isExtracting && (
+                    <button
+                      type="button"
+                      onClick={handleCancelExtract}
+                      className="min-h-[44px] px-3.5 rounded-xl border border-[#DCDCD6] bg-white text-[13.5px] text-[#595954] hover:text-[#1C1C1A] hover:border-[#1C1C1A] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      取消
+                    </button>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleExtract}
+                    disabled={!canExtract || isExtracting}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#32322E] disabled:opacity-45 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    {isExtracting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span className="tabular-nums">提取中 · {extractElapsedSec}s</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        <span>AI 提取</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
+
+            <AnimatePresence>
+              {isExtracting && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.18 }}
+                  className="mt-3.5 rounded-2xl bg-white border border-[#E6E6E2] px-4 py-3 flex items-center justify-between gap-3 text-[13px] text-[#595954]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Loader2 className="w-4 h-4 text-[#5E6B63] animate-spin shrink-0" />
+                    <span className="truncate">{extractionStageLabel}</span>
+                  </div>
+                  <span className="text-[12px] text-[#9A9A92] tabular-nums shrink-0">
+                    已用 {extractElapsedSec}s
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {extractError && (
               <p role="alert" className="mt-3 text-[13.5px] text-[#8F2D24] px-1">
@@ -902,7 +921,7 @@ export function ArticleDeconstructView({
                       <button
                         type="button"
                         onClick={() => handleRefinePoint(point)}
-                        disabled={!point.userNote.trim() || isRefining || isArchiving}
+                        disabled={!point.userNote.trim() || isRefining}
                         className="shrink-0 min-h-[44px] sm:min-h-[58px] px-4 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#32322E] disabled:bg-[#E7E7E2] disabled:text-[#9A9A92] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
                       >
                         {isRefining ? (
@@ -948,7 +967,7 @@ export function ArticleDeconstructView({
                       }
                     }}
                     rows={2}
-                    disabled={isGeneratingNewPoint || isArchiving}
+                    disabled={isGeneratingNewPoint}
                     placeholder="如果原文里还有你想留下的角度，或你有新的衍生观点，写在这里后点右侧「生成」…"
                     aria-label="补充一条新观点"
                     className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#E4E4DF] focus:border-[#1C1C1A] focus:outline-none text-[14px] leading-relaxed text-[#1C1C1A] placeholder:text-[#A3A39B] resize-y min-h-[58px] transition-colors disabled:opacity-60"
@@ -956,7 +975,7 @@ export function ArticleDeconstructView({
                   <button
                     type="button"
                     onClick={handleAddNewPoint}
-                    disabled={!newPointIdea.trim() || isGeneratingNewPoint || isArchiving}
+                    disabled={!newPointIdea.trim() || isGeneratingNewPoint}
                     className="shrink-0 min-h-[44px] sm:min-h-[58px] px-4 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#32322E] disabled:bg-[#E7E7E2] disabled:text-[#9A9A92] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
                   >
                     {isGeneratingNewPoint ? (
@@ -1007,26 +1026,14 @@ export function ArticleDeconstructView({
             <button
               type="button"
               onClick={handleDirectArchive}
-              disabled={
-                isArchiving ||
-                stats.kept === 0 ||
-                stats.refiningCount > 0 ||
-                isGeneratingNewPoint
-              }
+              disabled={stats.kept === 0 || stats.refiningCount > 0 || isGeneratingNewPoint}
               className="shrink-0 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#32322E] disabled:opacity-45 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
-              {isArchiving ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>正在归档…</span>
-                </>
-              ) : (
-                <span>归档</span>
-              )}
+              <span>后台归档</span>
             </button>
           </div>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

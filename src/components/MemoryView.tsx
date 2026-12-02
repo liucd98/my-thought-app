@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { requestMemoryExtraction } from '../api';
 import { formatRecordDate, generateId } from '../storage';
@@ -423,13 +424,20 @@ export function MemoryView({
                   key={opt.id}
                   type="button"
                   onClick={() => updateStyle('verbosity', opt.id)}
-                  className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`relative min-h-[36px] px-3.5 py-1.5 rounded-lg text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
                     isSelected
-                      ? 'bg-white text-[#1C1C1A] font-medium shadow-xs'
+                      ? 'text-[#1C1C1A] font-medium'
                       : 'text-[#666660] hover:text-[#1C1C1A]'
                   }`}
                 >
-                  {opt.label}
+                  {isSelected && (
+                    <motion.span
+                      layoutId="memory-verbosity-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-0 rounded-lg bg-white shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
                 </button>
               );
             })}
@@ -571,28 +579,45 @@ export function MemoryView({
           <button
             type="button"
             onClick={() => setLayerFilter('all')}
-            className={`min-h-[34px] px-3 rounded-lg text-[13px] transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+            className={`relative min-h-[34px] px-3 rounded-lg text-[13px] transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
               layerFilter === 'all'
-                ? 'bg-[#ECECE7] text-[#1C1C1A] font-medium'
+                ? 'text-[#1C1C1A] font-medium'
                 : 'text-[#787872] hover:text-[#1C1C1A]'
             }`}
           >
-            全部 {memory.dynamicMemories.length}
+            {layerFilter === 'all' && (
+              <motion.span
+                layoutId="memory-layer-pill"
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                className="absolute inset-0 rounded-lg bg-[#ECECE7]"
+              />
+            )}
+            <span className="relative z-10">全部 {memory.dynamicMemories.length}</span>
           </button>
           {LAYER_ORDER.map((layer) => {
             const count = memory.dynamicMemories.filter((m) => m.layer === layer).length;
+            const isSelected = layerFilter === layer;
             return (
               <button
                 key={layer}
                 type="button"
                 onClick={() => setLayerFilter(layer)}
-                className={`min-h-[34px] px-3 rounded-lg text-[13px] transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                  layerFilter === layer
-                    ? 'bg-[#ECECE7] text-[#1C1C1A] font-medium'
+                className={`relative min-h-[34px] px-3 rounded-lg text-[13px] transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  isSelected
+                    ? 'text-[#1C1C1A] font-medium'
                     : 'text-[#787872] hover:text-[#1C1C1A]'
                 }`}
               >
-                {LAYER_META[layer].label} {count}
+                {isSelected && (
+                  <motion.span
+                    layoutId="memory-layer-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-[#ECECE7]"
+                  />
+                )}
+                <span className="relative z-10">
+                  {LAYER_META[layer].label} {count}
+                </span>
               </button>
             );
           })}

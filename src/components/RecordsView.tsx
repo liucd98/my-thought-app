@@ -1,4 +1,5 @@
-import { ArrowRight, Plus, Search, X } from 'lucide-react';
+import { ArrowRight, FileText, Search, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { DraftSession, ThoughtRecord } from '../types';
 import { RecordCard } from './RecordCard';
@@ -35,6 +36,13 @@ export function RecordsView({
         r.summary.toLowerCase().includes(q) ||
         r.tags.some((t) => t.toLowerCase().includes(q)) ||
         r.messages.some((m) => m.text.toLowerCase().includes(q)) ||
+        (r.points?.some(
+          (p) =>
+            p.claim.toLowerCase().includes(q) ||
+            p.context.toLowerCase().includes(q) ||
+            (p.theme?.toLowerCase().includes(q) ?? false)
+        ) ??
+          false) ||
         (r.articleMeta?.structuredContent.toLowerCase().includes(q) ?? false)
     );
   }, [records, query]);
@@ -42,7 +50,7 @@ export function RecordsView({
   const hasDraft = Boolean(draft && (draft.messages.length > 0 || draft.inputDraft.trim().length > 0));
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-5 sm:pt-10 pb-28 md:pb-16">
+    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-5 sm:pt-10 pb-36 md:pb-16">
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E8E8E4]">
         <div>
           <h1 className="font-editorial text-[24px] sm:text-[28px] font-semibold tracking-tight text-[#1C1C1A] text-balance">
@@ -53,25 +61,16 @@ export function RecordsView({
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={onDeconstructArticle}
-            className="min-h-[40px] px-4 py-2 rounded-xl bg-white border border-[#DCDCD6] hover:border-[#1C1C1A] text-[13.5px] font-medium text-[#1C1C1A] inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4 shrink-0" strokeWidth={2.1} />
-            <span>拆解文章/观点</span>
-          </button>
-
-          <div className="relative w-full sm:w-60">
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-[#9A9A92] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="检索标题、标签或片段..."
+              placeholder="检索标题、观点、标签或片段..."
               aria-label="检索历史灵感记录"
-              className="w-full h-[40px] pl-10 pr-9 rounded-xl bg-white border border-[#E6E6E2] text-[14px] text-[#1C1C1A] placeholder:text-[#A3A39B] focus:outline-none focus:border-[#1C1C1A] transition-colors"
+              className="w-full h-[42px] pl-10 pr-9 rounded-xl bg-white border border-[#E6E6E2] text-[14px] text-[#1C1C1A] placeholder:text-[#A3A39B] focus:outline-none focus:border-[#1C1C1A] transition-colors"
             />
             {query && (
               <button
@@ -88,7 +87,12 @@ export function RecordsView({
       </header>
 
       {hasDraft && (
-        <div className="mt-5 bg-[#EFEFEC] border border-[#E3E3DE] rounded-2xl px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          className="mt-5 bg-[#EFEFEC] border border-[#E3E3DE] rounded-2xl px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3"
+        >
           <div className="min-w-0">
             <p className="text-[13.5px] font-medium text-[#1C1C1A] truncate">
               有未归档的灵感草稿
@@ -100,12 +104,12 @@ export function RecordsView({
           <button
             type="button"
             onClick={onResumeDraft}
-            className="shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1C1C1A] text-white text-[13px] font-medium flex items-center gap-1.5 hover:bg-[#32322E] transition-colors cursor-pointer whitespace-nowrap"
+            className="shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1C1C1A] text-white text-[13px] font-medium flex items-center gap-1.5 hover:bg-[#32322E] active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
           >
             <span>继续对话</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
-        </div>
+        </motion.div>
       )}
 
       {records.length === 0 ? (
@@ -127,9 +131,10 @@ export function RecordsView({
             <button
               type="button"
               onClick={onDeconstructArticle}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-[#DCDCD6] text-[#1C1C1A] text-[14px] font-medium hover:border-[#1C1C1A] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-[#DCDCD6] text-[#1C1C1A] text-[14px] font-medium hover:border-[#1C1C1A] active:scale-[0.98] transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              + 拆解文章/观点
+              <FileText className="w-4 h-4" />
+              <span>拆解文章/观点</span>
             </button>
           </div>
         </div>
@@ -146,10 +151,11 @@ export function RecordsView({
         </div>
       ) : (
         <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
-          {filteredRecords.map((record) => (
+          {filteredRecords.map((record, index) => (
             <RecordCard
               key={record.id}
               record={record}
+              index={index}
               isHighlighted={highlightedId === record.id}
               onOpen={onOpenRecord}
               onTagClick={onSelectTag}

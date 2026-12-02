@@ -4,6 +4,7 @@ import {
   DraftSession,
   DynamicMemoryItem,
   ExportPayload,
+  LibraryViewpointItem,
   LogicChainStage,
   LogicChainStep,
   MatureViewpointDoc,
@@ -26,6 +27,22 @@ const SEED_RECORDS: ThoughtRecord[] = [
     summary:
       '很多时候拖延不是因为缺乏动力，而是启动前的决策阻力过高。把日常高频动作固定成默认路径，比反复动员意志力更能维持长期节律。',
     tags: ['习惯设计', '决策摩擦', '个人效率'],
+    points: [
+      {
+        id: 'seed-pt-1',
+        theme: '拆开决策与执行',
+        claim: '拖延往往不是缺少意志力，而是把“决定做什么”和“立刻动手”混在了一起',
+        context:
+          '每天早上打开电脑先纠结二十分钟做什么，本身就在快速消耗精力。前一天收尾时就锁死次日第一个动作，能把启动阻力降到最低。',
+      },
+      {
+        id: 'seed-pt-2',
+        theme: '把第一步压小',
+        claim: '任务越模糊启动门槛越高，把目标改成极小动作才能破冰',
+        context:
+          '与其写“完成方案”，不如只规定“先列出三个反对意见”。只要动作小到无法拒绝，进入状态就会自然得多。',
+      },
+    ],
     createdAt: Date.now() - 1000 * 60 * 60 * 14,
     updatedAt: Date.now() - 1000 * 60 * 60 * 14,
     messages: [
@@ -61,6 +78,15 @@ const SEED_RECORDS: ThoughtRecord[] = [
     summary:
       '过度打磨笔记系统的分类体系，容易沦为“整理癖带来的勤奋幻觉”。真正有价值的记录工具应该缩短念头闪现到落笔之间的距离。',
     tags: ['笔记方法', '极简主义', '思维工具'],
+    points: [
+      {
+        id: 'seed-pt-3',
+        theme: '警惕整理幻觉',
+        claim: '折腾模板和看板会带来廉价掌控感，反而挤占真正的思考与记录',
+        context:
+          '搭好复杂书架不等于产出了思想。如果一张纯文本便签都留不住你的念头，换再强的数据库也只是在装修空房间。',
+      },
+    ],
     createdAt: Date.now() - 1000 * 60 * 60 * 52,
     updatedAt: Date.now() - 1000 * 60 * 60 * 52,
     messages: [
@@ -90,10 +116,10 @@ export const DEFAULT_AGENT_MEMORY: AgentMemoryState = {
     background: '',
   },
   style: {
-    preset: 'sharp',
-    verbosity: 'concise',
-    customDirectives: '',
-    avoidList: '',
+    preset: 'pragmatic',
+    verbosity: 'ultra_short',
+    customDirectives: '简单易读，像说话一样，不要反驳型人格',
+    avoidList: '不要空泛、难读',
   },
   dynamicMemories: [
     {
@@ -197,12 +223,20 @@ export function normalizeAgentMemory(raw: unknown): AgentMemoryState {
       background: typeof identity.background === 'string' ? identity.background : '',
     },
     style: {
-      preset: VALID_PRESETS.includes(style.preset as StylePreset) ? (style.preset as StylePreset) : 'sharp',
+      preset: VALID_PRESETS.includes(style.preset as StylePreset)
+        ? (style.preset as StylePreset)
+        : DEFAULT_AGENT_MEMORY.style.preset,
       verbosity: VALID_VERBOSITY.includes(style.verbosity as VerbosityLevel)
         ? (style.verbosity as VerbosityLevel)
-        : 'concise',
-      customDirectives: typeof style.customDirectives === 'string' ? style.customDirectives : '',
-      avoidList: typeof style.avoidList === 'string' ? style.avoidList : '',
+        : DEFAULT_AGENT_MEMORY.style.verbosity,
+      customDirectives:
+        typeof style.customDirectives === 'string'
+          ? style.customDirectives
+          : DEFAULT_AGENT_MEMORY.style.customDirectives,
+      avoidList:
+        typeof style.avoidList === 'string'
+          ? style.avoidList
+          : DEFAULT_AGENT_MEMORY.style.avoidList,
     },
     dynamicMemories,
     updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
@@ -216,7 +250,22 @@ export function loadAgentMemory(): AgentMemoryState {
       localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify(DEFAULT_AGENT_MEMORY));
       return DEFAULT_AGENT_MEMORY;
     }
-    return normalizeAgentMemory(JSON.parse(raw));
+    const normalized = normalizeAgentMemory(JSON.parse(raw));
+    // Upgrade untouched legacy empty style defaults to the new recommended style defaults
+    if (
+      normalized.style.preset === 'sharp' &&
+      normalized.style.verbosity === 'concise' &&
+      !normalized.style.customDirectives.trim() &&
+      !normalized.style.avoidList.trim()
+    ) {
+      const upgraded: AgentMemoryState = {
+        ...normalized,
+        style: { ...DEFAULT_AGENT_MEMORY.style },
+      };
+      localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify(upgraded));
+      return upgraded;
+    }
+    return normalized;
   } catch {
     return DEFAULT_AGENT_MEMORY;
   }
@@ -350,6 +399,9 @@ export function normalizeViewpointDocs(raw: unknown): MatureViewpointDoc[] {
             .filter((r) => r && typeof r === 'object' && typeof r.title === 'string')
             .map((r) => ({
               recordId: typeof r.recordId === 'string' ? r.recordId : '',
+              ...(typeof r.pointId === 'string' && r.pointId.trim()
+                ? { pointId: r.pointId.trim() }
+                : {}),
               title: r.title.trim(),
             }))
             .filter((r) => r.title.length > 0)
@@ -604,6 +656,67 @@ export function parseImportedBackup(rawJson: string): {
   }
 
   return { records: validRecords, viewpointDocs, memory };
+}
+
+export function extractLibraryViewpoints(records: ThoughtRecord[]): LibraryViewpointItem[] {
+  const items: LibraryViewpointItem[] = [];
+
+  for (const record of records) {
+    const kind: 'chat' | 'article' = record.kind === 'article' ? 'article' : 'chat';
+
+    const articlePoints = record.articleMeta?.points?.filter(
+      (p) => p.status !== 'ignore' && p.claim.trim().length > 0
+    );
+
+    if (articlePoints && articlePoints.length > 0) {
+      for (const pt of articlePoints) {
+        items.push({
+          id: `${record.id}::${pt.id}`,
+          recordId: record.id,
+          recordTitle: record.title,
+          createdAt: record.createdAt,
+          tags: record.tags,
+          theme: pt.theme,
+          claim: pt.claim.trim(),
+          context: pt.context.trim(),
+          kind: 'article',
+        });
+      }
+      continue;
+    }
+
+    const recordPoints = record.points?.filter((p) => p.claim.trim().length > 0);
+    if (recordPoints && recordPoints.length > 0) {
+      for (const pt of recordPoints) {
+        items.push({
+          id: `${record.id}::${pt.id}`,
+          recordId: record.id,
+          recordTitle: record.title,
+          createdAt: record.createdAt,
+          tags: record.tags,
+          theme: pt.theme,
+          claim: pt.claim.trim(),
+          context: pt.context.trim(),
+          kind,
+        });
+      }
+      continue;
+    }
+
+    items.push({
+      id: `${record.id}::summary`,
+      recordId: record.id,
+      recordTitle: record.title,
+      createdAt: record.createdAt,
+      tags: record.tags,
+      theme: record.tags[0],
+      claim: record.title.trim(),
+      context: record.summary.trim(),
+      kind,
+    });
+  }
+
+  return items;
 }
 
 export function formatRecordDate(timestamp: number): string {

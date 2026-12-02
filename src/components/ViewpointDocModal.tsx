@@ -11,9 +11,10 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { synthesizeLibraryViewpoint } from '../api';
-import { formatRecordDate } from '../storage';
+import { extractLibraryViewpoints, formatRecordDate } from '../storage';
 import {
   LibrarySynthesizeResult,
+  LibraryViewpointItem,
   MatureViewpointDoc,
   ThoughtRecord,
   ViewpointSourceRef,
@@ -48,7 +49,7 @@ export function ViewpointDocModal({
   // Append new thoughts panel state
   const [showAppendPanel, setShowAppendPanel] = useState(false);
   const [appendTagFilter, setAppendTagFilter] = useState<string | null>(null);
-  const [selectedNewRecordIds, setSelectedNewRecordIds] = useState<string[]>([]);
+  const [selectedNewViewpointIds, setSelectedNewViewpointIds] = useState<string[]>([]);
   const [manualNewThought, setManualNewThought] = useState('');
   const [isEvolvingLoading, setIsEvolvingLoading] = useState(false);
   const [evolveError, setEvolveError] = useState<string | null>(null);
@@ -56,7 +57,7 @@ export function ViewpointDocModal({
   // Pending V(n+1) draft state (never written until user clicks Approve)
   const [pendingDraft, setPendingDraft] = useState<{
     result: LibrarySynthesizeResult;
-    recordsUsed: ThoughtRecord[];
+    viewpointsUsed: LibraryViewpointItem[];
     addedRefs: ViewpointSourceRef[];
     addedNote: string;
   } | null>(null);
@@ -68,14 +69,27 @@ export function ViewpointDocModal({
     doc.versions.find((v) => v.version === viewingVersionNum) ?? latestSnapshot;
   const isViewingLatest = activeSnapshot.version === doc.currentVersion;
 
-  const alreadyLinkedRecordIds = useMemo(() => {
-    const set = new Set<string>();
+  const allViewpoints = useMemo(() => extractLibraryViewpoints(allRecords), [allRecords]);
+
+  const viewpointMap = useMemo(() => {
+    const map = new Map<string, LibraryViewpointItem>();
+    for (const vp of allViewpoints) map.set(vp.id, vp);
+    return map;
+  }, [allViewpoints]);
+
+  const alreadyLinkedKeys = useMemo(() => {
+    const pointIds = new Set<string>();
+    const legacyRecordIds = new Set<string>();
     for (const v of doc.versions) {
       for (const ref of v.addedRecords) {
-        if (ref.recordId) set.add(ref.recordId);
+        if (ref.pointId) {
+          pointIds.add(ref.pointId);
+        } else if (ref.recordId) {
+          legacyRecordIds.add(ref.recordId);
+        }
       }
     }
-    return set;
+    return { pointIds, legacyRecordIds };
   }, [doc.versions]);
 
   const recordMap = useMemo(() => {
@@ -86,46 +100,52 @@ export function ViewpointDocModal({
 
   const appendTagList = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const r of allRecords) {
-      for (const t of r.tags) {
+    for (const vp of allViewpoints) {
+      for (const t of vp.tags) {
         counts.set(t, (counts.get(t) ?? 0) + 1);
       }
     }
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([tag]) => tag);
-  }, [allRecords]);
+  }, [allViewpoints]);
 
-  // Sort unlinked records first so newly produced thoughts are immediately easy to pick
-  const sortedCandidateRecords = useMemo(() => {
+  // Sort unlinked viewpoints first so newly produced viewpoints are immediately easy to pick
+  const sortedCandidateViewpoints = useMemo(() => {
     const filtered = appendTagFilter
-      ? allRecords.filter((r) => r.tags.includes(appendTagFilter))
-      : allRecords;
+      ? allViewpoints.filter((vp) => vp.tags.includes(appendTagFilter))
+      : allViewpoints;
     return [...filtered].sort((a, b) => {
-      const aLinked = alreadyLinkedRecordIds.has(a.id) ? 1 : 0;
-      const bLinked = alreadyLinkedRecordIds.has(b.id) ? 1 : 0;
+      const aLinked =
+        alreadyLinkedKeys.pointIds.has(a.id) || alreadyLinkedKeys.legacyRecordIds.has(a.recordId)
+          ? 1
+          : 0;
+      const bLinked =
+        alreadyLinkedKeys.pointIds.has(b.id) || alreadyLinkedKeys.legacyRecordIds.has(b.recordId)
+          ? 1
+          : 0;
       if (aLinked !== bLinked) return aLinked - bLinked;
       return b.createdAt - a.createdAt;
     });
-  }, [allRecords, appendTagFilter, alreadyLinkedRecordIds]);
+  }, [allViewpoints, appendTagFilter, alreadyLinkedKeys]);
 
-  const toggleNewRecord = (id: string) => {
-    setSelectedNewRecordIds((prev) =>
+  const toggleNewViewpoint = (id: string) => {
+    setSelectedNewViewpointIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
     if (evolveError) setEvolveError(null);
   };
 
   const canTriggerEvolve =
-    (selectedNewRecordIds.length > 0 || manualNewThought.trim().length > 0) &&
+    (selectedNewViewpointIds.length > 0 || manualNewThought.trim().length > 0) &&
     !isEvolvingLoading;
 
   const handleStartEvolve = async () => {
     if (!canTriggerEvolve) return;
 
-    const chosenRecords = selectedNewRecordIds
-      .map((id) => recordMap.get(id))
-      .filter((r): r is ThoughtRecord => Boolean(r));
+    const chosenViewpoints = selectedNewViewpointIds
+      .map((id) => viewpointMap.get(id))
+      .filter((vp): vp is LibraryViewpointItem => Boolean(vp));
     const trimmedNote = manualNewThought.trim();
 
     setIsEvolvingLoading(true);
@@ -134,7 +154,7 @@ export function ViewpointDocModal({
     try {
       const result = await synthesizeLibraryViewpoint({
         mode: 'evolve',
-        records: chosenRecords,
+        viewpoints: chosenViewpoints,
         currentDoc: {
           ...latestSnapshot.content,
           version: latestSnapshot.version,
@@ -144,8 +164,12 @@ export function ViewpointDocModal({
 
       setPendingDraft({
         result,
-        recordsUsed: chosenRecords,
-        addedRefs: chosenRecords.map((r) => ({ recordId: r.id, title: r.title })),
+        viewpointsUsed: chosenViewpoints,
+        addedRefs: chosenViewpoints.map((vp) => ({
+          recordId: vp.recordId,
+          pointId: vp.id,
+          title: vp.theme ? `${vp.theme}：${vp.claim}` : vp.claim,
+        })),
         addedNote: trimmedNote,
       });
       setDraftError(null);
@@ -164,7 +188,7 @@ export function ViewpointDocModal({
     try {
       const result = await synthesizeLibraryViewpoint({
         mode: 'evolve',
-        records: pendingDraft.recordsUsed,
+        viewpoints: pendingDraft.viewpointsUsed,
         currentDoc: {
           ...latestSnapshot.content,
           version: latestSnapshot.version,
@@ -214,7 +238,7 @@ export function ViewpointDocModal({
     setViewingVersionNum(nextVersion);
     setPendingDraft(null);
     setShowAppendPanel(false);
-    setSelectedNewRecordIds([]);
+    setSelectedNewViewpointIds([]);
     setManualNewThought('');
     onNotify(`已认可并升级为 V${nextVersion} 正式版本`);
   };
@@ -513,17 +537,17 @@ export function ViewpointDocModal({
                   />
                 </div>
 
-                {/* Checkboxes for Scattered Records */}
-                {allRecords.length > 0 && (
+                {/* Checkboxes for Individual Viewpoints */}
+                {allViewpoints.length > 0 && (
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="text-[12.5px] font-medium text-[#595954] tabular-nums">
-                        勾选关联历史记录（已选 {selectedNewRecordIds.length} 条）
+                        勾选关联历史观点（已选 {selectedNewViewpointIds.length} 条）
                       </span>
-                      {selectedNewRecordIds.length > 0 && (
+                      {selectedNewViewpointIds.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => setSelectedNewRecordIds([])}
+                          onClick={() => setSelectedNewViewpointIds([])}
                           className="text-[12px] text-[#8A8A82] hover:text-[#1C1C1A] cursor-pointer"
                         >
                           清空勾选
@@ -564,15 +588,17 @@ export function ViewpointDocModal({
                     )}
 
                     <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-                      {sortedCandidateRecords.map((rec) => {
-                        const checked = selectedNewRecordIds.includes(rec.id);
-                        const wasLinked = alreadyLinkedRecordIds.has(rec.id);
+                      {sortedCandidateViewpoints.map((vp) => {
+                        const checked = selectedNewViewpointIds.includes(vp.id);
+                        const wasLinked =
+                          alreadyLinkedKeys.pointIds.has(vp.id) ||
+                          alreadyLinkedKeys.legacyRecordIds.has(vp.recordId);
 
                         return (
                           <button
-                            key={rec.id}
+                            key={vp.id}
                             type="button"
-                            onClick={() => toggleNewRecord(rec.id)}
+                            onClick={() => toggleNewViewpoint(vp.id)}
                             disabled={isEvolvingLoading}
                             className={`w-full text-left rounded-xl border px-3.5 py-2.5 flex items-start gap-3 transition-colors cursor-pointer ${
                               checked
@@ -591,8 +617,9 @@ export function ViewpointDocModal({
                             </span>
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-[13.5px] font-medium text-[#1C1C1A] truncate">
-                                  {rec.title}
+                                <span className="text-[13.5px] font-medium text-[#1C1C1A] line-clamp-1">
+                                  {vp.theme ? `${vp.theme} · ` : ''}
+                                  {vp.claim}
                                 </span>
                                 {wasLinked && (
                                   <span className="text-[11px] text-[#8A8A82] shrink-0 whitespace-nowrap">
@@ -601,7 +628,8 @@ export function ViewpointDocModal({
                                 )}
                               </div>
                               <p className="mt-0.5 text-[12px] text-[#787872] line-clamp-1">
-                                {rec.summary}
+                                出自《{vp.recordTitle}》
+                                {vp.context ? ` · ${vp.context}` : ''}
                               </p>
                             </div>
                           </button>

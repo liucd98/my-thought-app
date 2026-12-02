@@ -68,6 +68,11 @@ interface ChatViewProps {
   records: ThoughtRecord[];
   onUpdateMemory: (next: AgentMemoryState) => void;
   onBack: (messages: ChatMessage[], inputDraft: string, pendingImages: ChatImage[]) => void;
+  onBackgroundArchive: (
+    messages: ChatMessage[],
+    inputDraft: string,
+    pendingImages: ChatImage[]
+  ) => void;
   onDraftChange: (messages: ChatMessage[], inputDraft: string, pendingImages: ChatImage[]) => void;
   onArchived: (result: ArchiveResult, messages: ChatMessage[]) => void;
 }
@@ -199,6 +204,7 @@ export function ChatView({
   records,
   onUpdateMemory,
   onBack,
+  onBackgroundArchive,
   onDraftChange,
   onArchived,
 }: ChatViewProps) {
@@ -213,6 +219,15 @@ export function ChatView({
   const [cancelSlideActive, setCancelSlideActive] = useState(false);
   const [isPolishingVoice, setIsPolishingVoice] = useState(false);
 
+  // Feishu-style floating voice review editor state
+  const [voiceReviewOpen, setVoiceReviewOpen] = useState(false);
+  const [voiceReviewStatus, setVoiceReviewStatus] = useState<'polishing' | 'ready' | 'error'>(
+    'ready'
+  );
+  const [voiceReviewText, setVoiceReviewText] = useState('');
+  const [voiceReviewError, setVoiceReviewError] = useState<string | null>(null);
+  const [isRefiningVoiceDraft, setIsRefiningVoiceDraft] = useState(false);
+
   const [isProcessingImages, setIsProcessingImages] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<ChatImage | null>(null);
@@ -225,9 +240,11 @@ export function ChatView({
 
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const voiceTextareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const archiveAbortRef = useRef<AbortController | null>(null);
+  const voiceAbortRef = useRef<AbortController | null>(null);
 
   // Voice capture refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -303,6 +320,7 @@ export function ChatView({
     return () => {
       abortControllerRef.current?.abort();
       archiveAbortRef.current?.abort();
+      voiceAbortRef.current?.abort();
       if (recordingTimerRef.current) window.clearInterval(recordingTimerRef.current);
       mediaRecorderRef.current?.stop();
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -310,17 +328,61 @@ export function ChatView({
     };
   }, []);
 
-  const appendPolishedText = (polished: string) => {
+  const openVoiceReviewWithText = (polished: string) => {
     const cleaned = polished.trim();
-    if (!cleaned) return;
-    setInput((prev) => {
-      const base = prev.trimEnd();
-      return base ? `${base}\n${cleaned}` : cleaned;
-    });
-    setVoiceBarOpen(false);
+    if (!cleaned) {
+      setVoiceReviewStatus('error');
+      setVoiceReviewError('未能识别到有效语音，请放弃后重试。');
+      return;
+    }
+    setVoiceReviewText(cleaned);
+    setVoiceReviewError(null);
+    setVoiceReviewStatus('ready');
     window.requestAnimationFrame(() => {
-      textareaRef.current?.focus();
+      const el = voiceTextareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(cleaned.length, cleaned.length);
+      }
     });
+  };
+
+  const handleDiscardVoiceReview = () => {
+    voiceAbortRef.current?.abort();
+    voiceAbortRef.current = null;
+    setIsPolishingVoice(false);
+    setIsRefiningVoiceDraft(false);
+    setVoiceReviewOpen(false);
+    setVoiceReviewText('');
+    setVoiceReviewError(null);
+    setVoiceReviewStatus('ready');
+  };
+
+  const handleSendVoiceReview = () => {
+    const text = voiceReviewText.trim();
+    if (!text || isStreaming || isArchiving) return;
+    setVoiceReviewOpen(false);
+    setVoiceReviewText('');
+    setVoiceReviewError(null);
+    setVoiceReviewStatus('ready');
+    void handleSend(text);
+  };
+
+  const handleRefineVoiceDraft = async () => {
+    const raw = voiceReviewText.trim();
+    if (!raw || isRefiningVoiceDraft) return;
+    setIsRefiningVoiceDraft(true);
+    setVoiceReviewError(null);
+    try {
+      const result = await polishVoiceInput({ rawText: raw });
+      if (result.text) {
+        setVoiceReviewText(result.text);
+      }
+    } catch (err) {
+      setVoiceReviewError(err instanceof Error ? err.message : '整理失败，请重试。');
+    } finally {
+      setIsRefiningVoiceDraft(false);
+    }
   };
 
   const stopMediaTracks = () => {
@@ -382,6 +444,13 @@ export function ChatView({
           }
 
           setIsPolishingVoice(true);
+          setVoiceReviewOpen(true);
+          setVoiceReviewStatus('polishing');
+          setVoiceReviewText('');
+          setVoiceReviewError(null);
+          const controller = new AbortController();
+          voiceAbortRef.current = controller;
+
           try {
             const rawMime = recorder.mimeType || chosenMime || 'audio/webm';
             const rawBlob = new Blob(chunks, { type: rawMime });
@@ -390,20 +459,31 @@ export function ChatView({
             const uploadMime = converted ? converted.mimeType : rawMime;
             const sampleRate = converted ? converted.sampleRate : 16000;
             const audioBase64 = await blobToBase64(uploadBlob);
-            const result = await polishVoiceInput({
-              audioBase64,
-              mimeType: uploadMime,
-              sampleRate,
-            });
+            const result = await polishVoiceInput(
+              {
+                audioBase64,
+                mimeType: uploadMime,
+                sampleRate,
+              },
+              controller.signal
+            );
             if (!result.text) {
-              setError('未能识别到有效语音，请重试。');
+              setVoiceReviewStatus('error');
+              setVoiceReviewError('未能识别到有效语音，请放弃后重新按住说话。');
             } else {
-              appendPolishedText(result.text);
+              openVoiceReviewWithText(result.text);
             }
           } catch (err) {
-            setError(err instanceof Error ? err.message : '语音转文字整理失败，请重试。');
+            if ((err as Error)?.name === 'AbortError') return;
+            setVoiceReviewStatus('error');
+            setVoiceReviewError(
+              err instanceof Error ? err.message : '语音转文字整理失败，请重试。'
+            );
           } finally {
             setIsPolishingVoice(false);
+            if (voiceAbortRef.current === controller) {
+              voiceAbortRef.current = null;
+            }
           }
         };
 
@@ -455,13 +535,24 @@ export function ChatView({
         if (cancelRecordingRef.current || !raw) return;
 
         setIsPolishingVoice(true);
+        setVoiceReviewOpen(true);
+        setVoiceReviewStatus('polishing');
+        setVoiceReviewText('');
+        setVoiceReviewError(null);
+        const controller = new AbortController();
+        voiceAbortRef.current = controller;
+
         try {
-          const result = await polishVoiceInput({ rawText: raw });
-          appendPolishedText(result.text || raw);
-        } catch {
-          appendPolishedText(raw);
+          const result = await polishVoiceInput({ rawText: raw }, controller.signal);
+          openVoiceReviewWithText(result.text || raw);
+        } catch (err) {
+          if ((err as Error)?.name === 'AbortError') return;
+          openVoiceReviewWithText(raw);
         } finally {
           setIsPolishingVoice(false);
+          if (voiceAbortRef.current === controller) {
+            voiceAbortRef.current = null;
+          }
         }
       };
 
@@ -718,7 +809,14 @@ export function ChatView({
     }
   };
 
-  const handleArchive = async () => {
+  const handleArchive = () => {
+    if (!canArchive) return;
+    abortControllerRef.current?.abort();
+    onBackgroundArchive(messages, input, pendingImages);
+  };
+
+  // Fallback synchronous archive kept for retry banner if ever triggered
+  const handleSyncRetryArchive = async () => {
     if (!canArchive) return;
     setError(null);
     setArchiveError(null);
@@ -863,7 +961,11 @@ export function ChatView({
     !voiceBarOpen && input.trim().length >= 24 && !isPolishingVoice && !isStreaming;
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 14 }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
       className="fixed inset-0 z-40 flex flex-col bg-[#F7F7F5]"
       onDragOver={(e) => {
         e.preventDefault();
@@ -882,10 +984,10 @@ export function ChatView({
             onClick={() => {
               abortControllerRef.current?.abort();
               archiveAbortRef.current?.abort();
+              voiceAbortRef.current?.abort();
               onBack(messages, input, pendingImages);
             }}
-            disabled={isArchiving}
-            className="min-h-[44px] min-w-[44px] -ml-1 px-2 rounded-xl flex items-center gap-1.5 text-[14px] text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] -ml-1 px-2 rounded-xl flex items-center gap-1.5 text-[14px] text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] transition-colors cursor-pointer whitespace-nowrap"
             aria-label="返回并自动归档"
           >
             <ArrowLeft className="w-[18px] h-[18px] shrink-0" />
@@ -1057,8 +1159,11 @@ export function ChatView({
               const isSoloBubble = isUser && msg.mode === 'solo';
               const msgImages = msg.images ?? [];
               return (
-                <div
+                <motion.div
                   key={msg.id}
+                  initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
                 >
                   {isSoloBubble && (
@@ -1111,7 +1216,7 @@ export function ChatView({
                       </span>
                     ) : null}
                   </div>
-                </div>
+                </motion.div>
               );
             })
           )}
@@ -1149,7 +1254,7 @@ export function ChatView({
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                 <button
                   type="button"
-                  onClick={handleArchive}
+                  onClick={handleSyncRetryArchive}
                   className="min-h-[34px] px-3 rounded-lg bg-[#8F2D24] text-white text-[12.5px] font-medium hover:bg-[#73231C] cursor-pointer whitespace-nowrap"
                 >
                   重试归档
@@ -1170,29 +1275,53 @@ export function ChatView({
       </main>
 
       <footer className="shrink-0 bg-[#FBFBF9] border-t border-[#E6E6E2] px-3 sm:px-6 pt-2.5 pb-safe relative">
-        {/* Floating hold-to-talk recording overlay */}
+        {/* Floating hold-to-talk recording overlay with live animated waveform */}
         <AnimatePresence>
           {isRecording && (
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
               className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 z-30 pointer-events-none"
             >
               <div
-                className={`px-5 py-3 rounded-2xl shadow-lg border text-center min-w-[210px] transition-colors ${
+                className={`px-6 py-4 rounded-2xl shadow-xl border text-center min-w-[232px] transition-colors ${
                   cancelSlideActive
                     ? 'bg-[#8F2D24] text-white border-[#8F2D24]'
                     : 'bg-[#1C1C1A] text-[#FBFBF9] border-[#2E2E2A]'
                 }`}
               >
-                <div className="flex items-center justify-center gap-2 text-[14px] font-medium tabular-nums">
+                <div className="flex items-center justify-center gap-1 h-5 mb-2" aria-hidden="true">
+                  {[0, 1, 2, 3, 4].map((bar) => (
+                    <motion.span
+                      key={bar}
+                      className="w-1 rounded-full bg-white/85"
+                      animate={
+                        cancelSlideActive
+                          ? { height: 6 }
+                          : { height: [6, 18 - Math.abs(bar - 2) * 2.5, 8, 16, 6] }
+                      }
+                      transition={{
+                        duration: 0.72 + bar * 0.08,
+                        repeat: Infinity,
+                        ease: 'easeInOut',
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center justify-center gap-2 text-[14.5px] font-medium tabular-nums">
                   <Mic className="w-4 h-4 shrink-0" />
-                  <span>{cancelSlideActive ? '松开取消录音' : `正在聆听 · ${formatDuration(recordingSeconds)}`}</span>
+                  <span>
+                    {cancelSlideActive
+                      ? '松开取消录音'
+                      : `正在聆听 · ${formatDuration(recordingSeconds)}`}
+                  </span>
                 </div>
                 <p className="mt-1 text-[11.5px] text-white/70">
-                  {cancelSlideActive ? '本次语音将不会被转写' : '松开后自动整理为规范要点 · 上滑取消'}
+                  {cancelSlideActive
+                    ? '本次语音将不会被转写'
+                    : '松开后弹出编辑框确认发送 · 上滑取消'}
                 </p>
               </div>
             </motion.div>
@@ -1412,8 +1541,8 @@ export function ChatView({
                         {isRecording
                           ? cancelSlideActive
                             ? '松开取消'
-                            : '松开整理为要点'
-                          : '按住说话，松开整理为要点'}
+                            : '松开后预览编辑'
+                          : '按住说话，松开预览编辑'}
                       </span>
                     </motion.button>
                   ) : (
@@ -1440,7 +1569,7 @@ export function ChatView({
                       rows={1}
                       disabled={isArchiving}
                       aria-label={isSoloMode ? '纯粹思考输入框' : 'AI 反馈输入框'}
-                      className="w-full resize-none bg-transparent text-[15px] leading-[1.6] text-[#1C1C1A] placeholder:text-[#9C9C94] focus:outline-none py-1.5 px-1 max-h-[168px] overflow-y-auto block"
+                      className="w-full resize-none bg-transparent text-[15px] leading-[1.6] text-[#1C1C1A] placeholder:text-[#9C9C94] focus:outline-none py-1.5 px-1 max-h-[168px] overflow-y-auto overscroll-contain block"
                     />
                   )}
                 </AnimatePresence>
@@ -1478,7 +1607,141 @@ export function ChatView({
         </div>
       </footer>
 
+      {/* Feishu-style Large Floating Voice Review & Edit Modal */}
+      <AnimatePresence>
+        {voiceReviewOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="语音输入结果确认"
+            className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-6"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 28, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 22, scale: 0.97 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              className="w-full max-w-xl rounded-3xl bg-[#FBFBF9] border border-[#E4E4DF] shadow-[0_20px_56px_rgba(28,28,26,0.22)] overflow-hidden pb-safe"
+            >
+              <div className="px-5 pt-4 pb-3 border-b border-[#EFEFEB] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Mic className="w-4 h-4 text-[#5E6B63] shrink-0" />
+                  <h2 className="text-[15px] font-semibold text-[#1C1C1A] truncate">
+                    {voiceReviewStatus === 'polishing' ? '正在识别与整理语音' : '语音转写结果'}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {voiceReviewStatus === 'ready' && voiceReviewText.trim().length > 0 && (
+                    <>
+                      <span className="text-[12px] text-[#9A9A92] tabular-nums">
+                        {voiceReviewText.trim().length} 字
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRefineVoiceDraft}
+                        disabled={isRefiningVoiceDraft}
+                        className="min-h-[32px] px-2.5 rounded-lg text-[12px] text-[#5E6B63] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {isRefiningVoiceDraft ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>整理要点</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-5">
+                {voiceReviewStatus === 'polishing' ? (
+                  <div className="min-h-[190px] rounded-2xl bg-white border border-[#E6E6E2] flex flex-col items-center justify-center gap-3 px-4 text-center">
+                    <Loader2 className="w-6 h-6 text-[#5E6B63] animate-spin" />
+                    <div>
+                      <p className="text-[14.5px] font-medium text-[#1C1C1A]">
+                        正在转写并去除口语语气词…
+                      </p>
+                      <p className="mt-1 text-[12.5px] text-[#8A8A82]">
+                        完成后可直接在这里自由阅读和修改，再决定发送或放弃
+                      </p>
+                    </div>
+                  </div>
+                ) : voiceReviewStatus === 'error' ? (
+                  <div className="min-h-[160px] rounded-2xl bg-[#FDF4F3] border border-[#ECCACA] flex flex-col items-center justify-center gap-2 px-5 text-center">
+                    <AlertCircle className="w-5 h-5 text-[#8F2D24]" />
+                    <p className="text-[14px] text-[#8F2D24] leading-relaxed">
+                      {voiceReviewError || '未能识别到有效语音，请放弃后重试。'}
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <textarea
+                      ref={voiceTextareaRef}
+                      value={voiceReviewText}
+                      onChange={(e) => {
+                        setVoiceReviewText(e.target.value);
+                        if (voiceReviewError) setVoiceReviewError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSendVoiceReview();
+                        }
+                      }}
+                      placeholder="可以在这里自由修改识别后的文字…"
+                      aria-label="编辑语音转写结果"
+                      className="w-full min-h-[200px] max-h-[46dvh] px-4 py-3.5 rounded-2xl bg-white border border-[#E2E2DC] focus:border-[#1C1C1A] focus:outline-none text-[15.5px] leading-[1.78] text-[#1C1C1A] placeholder:text-[#A3A39B] resize-none overflow-y-auto overscroll-contain transition-colors"
+                    />
+                    {voiceReviewError && (
+                      <p role="alert" className="mt-2 text-[12.5px] text-[#8F2D24] px-1">
+                        {voiceReviewError}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Bottom Action Row: Discard & Send */}
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleDiscardVoiceReview}
+                    className="min-h-[48px] px-4 rounded-2xl bg-white border border-[#DCDCD6] text-[#595954] hover:text-[#1C1C1A] hover:border-[#BDBDB5] active:scale-[0.98] text-[14.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>放弃</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSendVoiceReview}
+                    disabled={
+                      voiceReviewStatus !== 'ready' ||
+                      !voiceReviewText.trim() ||
+                      isRefiningVoiceDraft ||
+                      isStreaming
+                    }
+                    className={`min-h-[48px] px-4 rounded-2xl text-[14.5px] font-medium inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      isSoloMode
+                        ? 'bg-[#4B5650] text-white hover:bg-[#3A443F]'
+                        : 'bg-[#1C1C1A] text-[#FBFBF9] hover:bg-[#32322E]'
+                    }`}
+                  >
+                    <ArrowUp className="w-4 h-4" strokeWidth={2.2} />
+                    <span>{isSoloMode ? '记录独白' : '发送'}</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <ImageLightbox image={lightboxImage} onClose={() => setLightboxImage(null)} />
-    </div>
+    </motion.div>
   );
 }

@@ -1,7 +1,11 @@
-import { Plus } from 'lucide-react';
+import { FileText, Plus } from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { requestArchiveSummary } from './api';
-import { ArticleDeconstructView } from './components/ArticleDeconstructView';
+import { requestArchiveSummary, requestArticleArchiveMeta } from './api';
+import {
+  ArticleBackgroundArchivePayload,
+  ArticleDeconstructView,
+} from './components/ArticleDeconstructView';
 import { ChatView } from './components/ChatView';
 import { LibraryView } from './components/LibraryView';
 import { MemoryView } from './components/MemoryView';
@@ -24,7 +28,7 @@ import {
 import {
   AgentMemoryState,
   ArchiveResult,
-  ArticleSynthesizeResult,
+  ArticleDeconstructPoint,
   ChatImage,
   ChatMessage,
   DraftSession,
@@ -48,6 +52,16 @@ function buildProvisionalMetadata(messages: ChatMessage[]) {
     : '记录了一组外部视觉启发与思考。';
   const tags = hasImages ? ['视觉启发'] : ['随想'];
   return { title, summary, tags };
+}
+
+function buildArticlePointsMarkdown(keptPoints: ArticleDeconstructPoint[]): string {
+  return keptPoints
+    .map((p, idx) => {
+      const num = String(idx + 1).padStart(2, '0');
+      const heading = p.theme ? `### ${num}. ${p.theme}｜${p.claim}` : `### ${num}. ${p.claim}`;
+      return p.context ? `${heading}\n\n${p.context}` : heading;
+    })
+    .join('\n\n');
 }
 
 function finalizeMessagesWithDraft(
@@ -167,7 +181,7 @@ export default function App() {
     (
       finalMessages: ChatMessage[],
       editingRecordId: string | null,
-      reasonLabel = '退出时已自动归档'
+      reasonLabel = '正在后台归档'
     ) => {
       if (finalMessages.length === 0) return;
 
@@ -175,7 +189,7 @@ export default function App() {
       const provisional = buildProvisionalMetadata(finalMessages);
       const targetId = editingRecordId ?? generateId();
 
-      // 1. Immediately persist to state & localStorage so content is 100% safe
+      // 1. Immediately persist to state & localStorage so content is 100% safe and user can navigate freely
       if (editingRecordId) {
         setRecords((prev) =>
           prev.map((rec) =>
@@ -206,9 +220,9 @@ export default function App() {
       setHighlightedId(targetId);
       clearDraft();
       setDraft(null);
-      showToast(`${reasonLabel}，正在整理标题与标签…`);
+      showToast(`${reasonLabel}，可自由浏览或继续记录…`);
 
-      // 2. Refine title, tags, summary & memory asynchronously in background
+      // 2. Refine title, tags, summary, viewpoints & memory asynchronously in background
       const currentMem = memoryRef.current;
       const existingMemoryTexts = [
         ...currentMem.dynamicMemories.map((m) => m.content),
@@ -256,8 +270,8 @@ export default function App() {
           const learnedCount = applyLearnedMemories(result.newMemories, result.title, doneAt);
           showToast(
             learnedCount > 0
-              ? `已自动归档「${result.title}」，并沉淀 ${learnedCount} 条新记忆`
-              : `已自动归档「${result.title}」`
+              ? `已归档「${result.title}」，并沉淀 ${learnedCount} 条新记忆`
+              : `已归档「${result.title}」`
           );
         })
         .catch(() => {
@@ -267,6 +281,126 @@ export default function App() {
             )
           );
           showToast('已保存对话内容至记录列表');
+        });
+    },
+    [applyLearnedMemories, showToast]
+  );
+
+  // Background article archiving: immediately saves finalized viewpoints and closes view while AI generates title/tags/summary in background
+  const archiveArticleInBackground = useCallback(
+    (payload: ArticleBackgroundArchivePayload) => {
+      const now = Date.now();
+      const targetId = generateId();
+      const provisionalTitle = payload.sourceTitle || '文章观点拆解';
+      const provisionalSummary = payload.points
+        .slice(0, 2)
+        .map((p) => p.claim)
+        .join('；');
+      const markdownText = buildArticlePointsMarkdown(payload.points);
+
+      const provisionalRecord: ThoughtRecord = {
+        id: targetId,
+        title: provisionalTitle,
+        summary: provisionalSummary,
+        tags: ['文章拆解'],
+        kind: 'article',
+        isSummarizing: true,
+        articleMeta: {
+          sourceTitle: provisionalTitle,
+          sourceUrl: payload.sourceUrl,
+          sourceExcerpt: payload.sourceText.slice(0, 2000),
+          structuredContent: markdownText,
+          missedInsights: [],
+          points: payload.points,
+        },
+        messages: [
+          {
+            id: generateId(),
+            role: 'user',
+            text: `拆解文章：《${provisionalTitle}》`,
+            timestamp: now - 1000,
+          },
+          {
+            id: generateId(),
+            role: 'model',
+            text: markdownText,
+            timestamp: now,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setRecords((prev) => [provisionalRecord, ...prev]);
+      setHighlightedId(targetId);
+      setIsDeconstructing(false);
+      setActiveTab('records');
+      showToast('已进入后台归档，正在整理标题与标签…');
+
+      const currentMem = memoryRef.current;
+      const existingMemoryTexts = [
+        ...currentMem.dynamicMemories.map((m) => m.content),
+        currentMem.identity.profession,
+        currentMem.identity.personality,
+      ].filter(Boolean);
+
+      requestArticleArchiveMeta({
+        sourceTitle: payload.sourceTitle,
+        points: payload.points.map((p) => ({
+          theme: p.theme,
+          claim: p.claim,
+          context: p.context,
+        })),
+        autoLearn: currentMem.enabled && currentMem.autoLearn,
+        existingMemories: existingMemoryTexts,
+      })
+        .then((meta) => {
+          const doneAt = Date.now();
+          const finalTitle = meta.title || provisionalTitle;
+          const finalTags = meta.tags.length > 0 ? meta.tags : ['文章拆解'];
+          const finalSummary = meta.summary || provisionalSummary;
+
+          setRecords((prev) =>
+            prev.map((rec) =>
+              rec.id === targetId
+                ? {
+                    ...rec,
+                    title: finalTitle,
+                    tags: finalTags,
+                    summary: finalSummary,
+                    updatedAt: doneAt,
+                    isSummarizing: false,
+                  }
+                : rec
+            )
+          );
+          setOpenRecord((prev) =>
+            prev && prev.id === targetId
+              ? {
+                  ...prev,
+                  title: finalTitle,
+                  tags: finalTags,
+                  summary: finalSummary,
+                  updatedAt: doneAt,
+                  isSummarizing: false,
+                }
+              : prev
+          );
+
+          const learnedCount = applyLearnedMemories(meta.newMemories, finalTitle, doneAt);
+          showToast(
+            learnedCount > 0
+              ? `已归档「${finalTitle}」，并沉淀 ${learnedCount} 条新记忆`
+              : `已归档「${finalTitle}」`
+          );
+        })
+        .catch(() => {
+          setRecords((prev) =>
+            prev.map((rec) =>
+              rec.id === targetId ? { ...rec, isSummarizing: false } : rec
+            )
+          );
+          showToast(`已归档「${provisionalTitle}」`);
         });
     },
     [applyLearnedMemories, showToast]
@@ -391,7 +525,30 @@ export default function App() {
 
     if (hasNewContent) {
       setActiveTab('records');
-      autoArchiveInBackground(finalMessages, editingId, '退出时已自动归档');
+      autoArchiveInBackground(finalMessages, editingId, '退出时已转入后台归档');
+    } else {
+      clearDraft();
+      setDraft(null);
+    }
+  };
+
+  const handleChatBackgroundArchive = (
+    messages: ChatMessage[],
+    inputDraft: string,
+    pendingImages: ChatImage[]
+  ) => {
+    const editingId = chatSession?.editingRecordId ?? null;
+    const finalMessages = finalizeMessagesWithDraft(messages, inputDraft, pendingImages);
+
+    setChatSession(null);
+    setActiveTab('records');
+
+    if (finalMessages.length > 0) {
+      autoArchiveInBackground(
+        finalMessages,
+        editingId,
+        editingId ? '正在后台更新追问记录' : '正在后台整理归档'
+      );
     } else {
       clearDraft();
       setDraft(null);
@@ -450,22 +607,6 @@ export default function App() {
     clearDraft();
     setDraft(null);
     setChatSession(null);
-    setActiveTab('records');
-  };
-
-  const handleArticleDeconstructComplete = (
-    record: ThoughtRecord,
-    newMemories: ArticleSynthesizeResult['newMemories']
-  ) => {
-    setRecords((prev) => [record, ...prev]);
-    setHighlightedId(record.id);
-    const learnedCount = applyLearnedMemories(newMemories, record.title, record.createdAt);
-    showToast(
-      learnedCount > 0
-        ? `已归档「${record.title}」，并沉淀 ${learnedCount} 条新记忆`
-        : `已归档「${record.title}」`
-    );
-    setIsDeconstructing(false);
     setActiveTab('records');
   };
 
@@ -580,143 +721,215 @@ export default function App() {
     showToast('已清空全部本地记录与观点文档');
   };
 
+  const showFloatingActions =
+    !chatSession && !isDeconstructing && !(activeTab === 'library' && libraryOverlayActive);
+
   return (
-    <div className="min-h-dvh bg-[#F7F7F5] text-[#1C1C1A] flex flex-col md:flex-row">
-      <Sidebar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onNewInspiration={handleOpenNewChat}
-        onDeconstructArticle={() => setIsDeconstructing(true)}
-        recordCount={records.length}
-        tagCount={uniqueTagCount}
-        activeMemoryCount={activeMemoryCount}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-dvh bg-[#F7F7F5] text-[#1C1C1A] flex flex-col md:flex-row">
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onNewInspiration={handleOpenNewChat}
+          onDeconstructArticle={() => setIsDeconstructing(true)}
+          recordCount={records.length}
+          tagCount={uniqueTagCount}
+          activeMemoryCount={activeMemoryCount}
+        />
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="md:hidden sticky top-0 z-20 h-[50px] bg-[#F7F7F5]/92 backdrop-blur-md border-b border-[#E8E8E4] px-4 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setActiveTab('records')}
-            className="font-editorial text-[18px] font-semibold tracking-tight text-[#1C1C1A] whitespace-nowrap"
-          >
-            思绪
-          </button>
-          <span className="text-[12px] text-[#8A8A82] tabular-nums whitespace-nowrap">
-            {records.length} 灵感 · {activeMemoryCount} 记忆
-          </span>
-        </header>
-
-        <main className="flex-1">
-          {activeTab === 'records' && (
-            <RecordsView
-              records={records}
-              highlightedId={highlightedId}
-              draft={draft}
-              onOpenRecord={setOpenRecord}
-              onSelectTag={handleSelectTagFromAnywhere}
-              onNewInspiration={handleOpenNewChat}
-              onDeconstructArticle={() => setIsDeconstructing(true)}
-              onResumeDraft={handleResumeDraft}
-            />
-          )}
-
-          {activeTab === 'library' && (
-            <LibraryView
-              records={records}
-              viewpointDocs={viewpointDocs}
-              selectedTag={selectedLibraryTag}
-              onSelectTag={setSelectedLibraryTag}
-              onOpenRecord={setOpenRecord}
-              onCreateViewpointDoc={handleCreateViewpointDoc}
-              onUpdateViewpointDoc={handleUpdateViewpointDoc}
-              onDeleteViewpointDoc={handleDeleteViewpointDoc}
-              onNewInspiration={handleOpenNewChat}
-              onNotify={showToast}
-              onSelectionBarChange={setLibraryOverlayActive}
-            />
-          )}
-
-          {activeTab === 'memory' && (
-            <MemoryView
-              memory={memory}
-              records={records}
-              onChangeMemory={setMemory}
-              onNotify={showToast}
-            />
-          )}
-
-          {activeTab === 'settings' && (
-            <SettingsView
-              records={records}
-              viewpointDocs={viewpointDocs}
-              memory={memory}
-              onImportBackup={handleImportBackup}
-              onClearAll={handleClearAll}
-              onNotify={showToast}
-            />
-          )}
-        </main>
-      </div>
-
-      {!chatSession && !isDeconstructing && (
-        <>
-          {!(activeTab === 'library' && libraryOverlayActive) && (
+        <div className="flex-1 min-w-0 flex flex-col">
+          <header className="md:hidden sticky top-0 z-20 h-[48px] bg-[#F7F7F5]/92 backdrop-blur-md border-b border-[#E8E8E4] px-4 flex items-center justify-between">
             <button
               type="button"
-              onClick={handleOpenNewChat}
-              className="fixed bottom-[72px] right-4 md:bottom-8 md:right-8 z-30 min-h-[48px] px-5 py-3 rounded-full bg-[#1C1C1A] text-[#FBFBF9] text-[14.5px] font-medium shadow-[0_8px_24px_rgba(28,28,26,0.18)] hover:bg-[#32322E] active:scale-[0.97] transition-all inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              onClick={() => setActiveTab('records')}
+              className="font-editorial text-[18px] font-semibold tracking-tight text-[#1C1C1A] whitespace-nowrap cursor-pointer"
             >
-              <Plus className="w-[18px] h-[18px] shrink-0" strokeWidth={2.2} />
-              <span>新建灵感</span>
+              思绪
             </button>
-          )}
+            <span className="text-[12px] text-[#8A8A82] tabular-nums whitespace-nowrap">
+              {records.length} 灵感 · {activeMemoryCount} 记忆
+            </span>
+          </header>
 
-          <MobileBottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
-        </>
-      )}
+          <main className="flex-1">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -5 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {activeTab === 'records' && (
+                  <RecordsView
+                    records={records}
+                    highlightedId={highlightedId}
+                    draft={draft}
+                    onOpenRecord={setOpenRecord}
+                    onSelectTag={handleSelectTagFromAnywhere}
+                    onNewInspiration={handleOpenNewChat}
+                    onDeconstructArticle={() => setIsDeconstructing(true)}
+                    onResumeDraft={handleResumeDraft}
+                  />
+                )}
 
-      {isDeconstructing && (
-        <ArticleDeconstructView
-          memory={memory}
-          records={records}
-          onClose={() => setIsDeconstructing(false)}
-          onComplete={handleArticleDeconstructComplete}
-        />
-      )}
+                {activeTab === 'library' && (
+                  <LibraryView
+                    records={records}
+                    viewpointDocs={viewpointDocs}
+                    selectedTag={selectedLibraryTag}
+                    onSelectTag={setSelectedLibraryTag}
+                    onOpenRecord={setOpenRecord}
+                    onCreateViewpointDoc={handleCreateViewpointDoc}
+                    onUpdateViewpointDoc={handleUpdateViewpointDoc}
+                    onDeleteViewpointDoc={handleDeleteViewpointDoc}
+                    onNewInspiration={handleOpenNewChat}
+                    onNotify={showToast}
+                    onSelectionBarChange={setLibraryOverlayActive}
+                  />
+                )}
 
-      {chatSession && (
-        <ChatView
-          initialMessages={chatSession.messages}
-          initialInput={chatSession.inputDraft}
-          initialPendingImages={chatSession.pendingImages}
-          isContinuingExisting={Boolean(chatSession.editingRecordId)}
-          memory={memory}
-          records={records}
-          onUpdateMemory={setMemory}
-          onBack={handleChatBack}
-          onDraftChange={handleDraftChange}
-          onArchived={handleArchived}
-        />
-      )}
+                {activeTab === 'memory' && (
+                  <MemoryView
+                    memory={memory}
+                    records={records}
+                    onChangeMemory={setMemory}
+                    onNotify={showToast}
+                  />
+                )}
 
-      <RecordDetailModal
-        record={openRecord}
-        onClose={() => setOpenRecord(null)}
-        onUpdateRecord={handleUpdateRecord}
-        onDeleteRecord={handleDeleteRecord}
-        onContinueDialogue={handleContinueDialogue}
-        onTagClick={handleSelectTagFromAnywhere}
-      />
-
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[13.5px] shadow-lg whitespace-nowrap max-w-[92vw] truncate"
-        >
-          {toast}
+                {activeTab === 'settings' && (
+                  <SettingsView
+                    records={records}
+                    viewpointDocs={viewpointDocs}
+                    memory={memory}
+                    onImportBackup={handleImportBackup}
+                    onClearAll={handleClearAll}
+                    onNotify={showToast}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </main>
         </div>
-      )}
-    </div>
+
+        {/* Peer-level Creation Actions: Mobile Thumb-Zone Dual Action Dock + Desktop Floating Button */}
+        <AnimatePresence>
+          {showFloatingActions && (
+            <>
+              {/* Mobile peer-level dual-action floating dock above MobileBottomNav */}
+              <motion.div
+                key="mobile-action-dock"
+                initial={{ opacity: 0, y: 18, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 16, scale: 0.97 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="md:hidden fixed bottom-[66px] left-4 right-4 z-30 pointer-events-none flex justify-center"
+              >
+                <div className="pointer-events-auto w-full max-w-sm p-1.5 rounded-2xl bg-[#FBFBF9]/92 backdrop-blur-md border border-[#E2E2DC] shadow-[0_10px_28px_rgba(28,28,26,0.12)] grid grid-cols-2 gap-1.5">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => setIsDeconstructing(true)}
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-[#E6E6E2] text-[#1C1C1A] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:border-[#1C1C1A] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <FileText className="w-4 h-4 shrink-0 text-[#5E6B63]" strokeWidth={2} />
+                    <span>拆解文章/观点</span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={handleOpenNewChat}
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#32322E] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                    <span>新建灵感</span>
+                  </motion.button>
+                </div>
+              </motion.div>
+
+              {/* Desktop quick-create button */}
+              <motion.button
+                key="desktop-fab"
+                type="button"
+                initial={{ opacity: 0, y: 16, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 14, scale: 0.95 }}
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                onClick={handleOpenNewChat}
+                className="hidden md:inline-flex fixed bottom-8 right-8 z-30 min-h-[48px] px-5 py-3 rounded-full bg-[#1C1C1A] text-[#FBFBF9] text-[14.5px] font-medium shadow-[0_8px_24px_rgba(28,28,26,0.18)] hover:bg-[#32322E] transition-colors items-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-[18px] h-[18px] shrink-0" strokeWidth={2.2} />
+                <span>新建灵感</span>
+              </motion.button>
+            </>
+          )}
+        </AnimatePresence>
+
+        {!chatSession && !isDeconstructing && (
+          <MobileBottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
+        )}
+
+        <AnimatePresence>
+          {isDeconstructing && (
+            <ArticleDeconstructView
+              key="article-deconstruct-overlay"
+              memory={memory}
+              records={records}
+              onClose={() => setIsDeconstructing(false)}
+              onArchiveInBackground={archiveArticleInBackground}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {chatSession && (
+            <ChatView
+              key="chat-overlay"
+              initialMessages={chatSession.messages}
+              initialInput={chatSession.inputDraft}
+              initialPendingImages={chatSession.pendingImages}
+              isContinuingExisting={Boolean(chatSession.editingRecordId)}
+              memory={memory}
+              records={records}
+              onUpdateMemory={setMemory}
+              onBack={handleChatBack}
+              onBackgroundArchive={handleChatBackgroundArchive}
+              onDraftChange={handleDraftChange}
+              onArchived={handleArchived}
+            />
+          )}
+        </AnimatePresence>
+
+        <RecordDetailModal
+          record={openRecord}
+          onClose={() => setOpenRecord(null)}
+          onUpdateRecord={handleUpdateRecord}
+          onDeleteRecord={handleDeleteRecord}
+          onContinueDialogue={handleContinueDialogue}
+          onTagClick={handleSelectTagFromAnywhere}
+        />
+
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              key={toast}
+              initial={{ opacity: 0, y: -14, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+              role="status"
+              aria-live="polite"
+              className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl bg-[#1C1C1A] text-[#FBFBF9] text-[13.5px] shadow-[0_10px_28px_rgba(28,28,26,0.2)] whitespace-nowrap max-w-[92vw] truncate"
+            >
+              {toast}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 }

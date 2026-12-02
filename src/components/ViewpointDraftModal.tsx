@@ -106,8 +106,8 @@ export function ViewpointDraftModal({
               <div className="mt-3 text-[12.5px] text-[#787872] leading-relaxed">
                 {addedRecords.length > 0 && (
                   <span>
-                    {isEvolving ? '本次追加记录' : '串联来源记录'}（{addedRecords.length} 条）：
-                    {addedRecords.map((r) => `《${r.title}》`).join('、')}
+                    {isEvolving ? '本次追加观点' : '串联来源观点'}（{addedRecords.length} 条）：
+                    {addedRecords.map((r) => `「${r.title}」`).join('、')}
                   </span>
                 )}
                 {addedNote && (

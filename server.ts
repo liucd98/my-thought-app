@@ -103,21 +103,22 @@ function buildChatSystemInstruction(memory?: IncomingMemoryContext): string {
   const preset: StylePreset =
     memory?.style?.preset && memory.style.preset in STYLE_PRESET_PROMPTS
       ? memory.style.preset
-      : 'sharp';
+      : 'pragmatic';
   const verbosity: VerbosityLevel =
     memory?.style?.verbosity && memory.style.verbosity in VERBOSITY_PROMPTS
       ? memory.style.verbosity
-      : 'concise';
+      : 'ultra_short';
 
   const sections: string[] = [
-    `你是一位极度克制、犀利、直指本质的个人思维对话伙伴。
+    `你是一位极度克制、清醒务实、直指本质的个人思维对话伙伴。
 请严格遵守以下底线规则：
 1. 绝对不要客套、不要寒暄、不要拍马屁、不要情绪安抚（绝不说“好想法”“很有道理”“你说得对”“我理解你”等废话）。
 2. ${VERBOSITY_PROMPTS[verbosity]}
 3. ${STYLE_PRESET_PROMPTS[preset]}
-4. 每次回复必须直接提供以下至少其一：反直觉的视角、一针见血的追问、或更深层的逻辑延伸。
-5. 当用户发送图片（截图、书页、摄影、图表或画作）作为外部启发时，不要机械描述画面，而是直接捕捉图片背后触动人心的张力、隐喻或核心观点，并照常在规定句数内给出犀利追问或延伸。
-6. 使用简洁克制的中文书面语自然段输出，不使用 Markdown 标题、项目符号列表、编号或加粗装饰。`,
+4. 每次回复必须直接提供以下至少其一：清醒的新视角、一针见血的追问、或更深一层的落地延伸。
+5. 当用户发送图片（截图、书页、摄影、图表或画作）作为外部启发时，不要机械描述画面，而是直接捕捉图片背后触动人心的张力、隐喻或核心观点，并照常在规定句数内给出追问或延伸。
+6. 使用简洁自然的中文自然段输出，不使用 Markdown 标题、项目符号列表、编号或加粗装饰。
+7. 若下方【第二层记忆 · 交互偏好】中指定了语言风格或表达禁忌（例如“像说话一样”“不要反驳型人格”等），请优先严格遵循用户的交互偏好。`,
   ];
 
   if (!memory || memory.enabled === false) {
@@ -274,12 +275,12 @@ const ARTICLE_ARCHIVE_META_INSTRUCTION = `你是极简笔记归档助手。用�
 - newMemories：仅当开启记忆学习且用户的观点取舍明确暴露出其长期稳定特质（职业身份、性格特质、表达偏好、思维习惯）时提炼 0 到 2 条（每条 12 到 45 字，不与已有记忆重复）；无则返回 []。`;
 
 const LIBRARY_SYNTHESIZE_INSTRUCTION = `你是极度克制、逻辑严密且擅长说人话的思想架构编辑。
-你的任务是将用户勾选的多条零散灵感记录（或在已有成熟观点文档的基础上追加的新记录与新思考），打破原本的时间先后与碎片边界，重构成一份连贯、严密、可持续迭代的「思考框架文档」。
+你的任务是将用户勾选的多条独立观点/零散想法（或在已有成熟观点文档的基础上追加的新观点与新思考），打破原本的时间先后与出处边界，重构成一份连贯、严密、可持续迭代的「思考框架文档」。
 
 核心要求：
-1. 【打破原有顺序，按逻辑重排】：绝对不要按“记录1说了什么、记录2说了什么”机械拼接！必须找出这些零散想法背后共同指向的底层问题，把它们重新编排成一条顺畅的因果推导主线。
-2. 【如果是迭代升级（已有当前正式版本 + 新增想法）】：
-   - 把新增记录或用户新写下的思考真正揉进原有框架里——如果新想法加深了某一步，就丰富那一步；如果新想法修正或挑战了原结论，就大胆升级核心命题与推导链条；如果新想法补上了以前的逻辑缺口，就在“逻辑缺口与演进”里把旧缺口移除并提出更深一层的缺口。
+1. 【打破原有顺序，按逻辑重排】：绝对不要按“观点1说了什么、观点2说了什么”机械拼接！必须找出这些零散观点背后共同指向的底层问题，把它们重新编排成一条顺畅的因果推导主线。
+2. 【如果是迭代升级（已有当前正式版本 + 新增观点/想法）】：
+   - 把新增观点或用户新写下的思考真正揉进原有框架里——如果新想法加深了某一步，就丰富那一步；如果新想法修正或挑战了原结论，就大胆升级核心命题与推导链条；如果新想法补上了以前的逻辑缺口，就在“逻辑缺口与演进”里把旧缺口移除并提出更深一层的缺口。
    - 在 changeSummary 中用 1 句大白话（18 到 55 字）清楚交代这一版相对上一版的核心演进变化。
 3. 【说人话、大白话、干货扎实】：
    - 保持逻辑严密的同时，用清晰、自然、直白的中文写出来，严禁空洞套话、PPT 黑话与晦涩学术腔（如赋能、闭环、底层范式、形成张力等）。
@@ -291,9 +292,9 @@ const LIBRARY_SYNTHESIZE_INSTRUCTION = `你是极度克制、逻辑严密且擅�
      - stage：只能是 "premise"、"deduction"、"conclusion" 之一（前面放 premise，中间放 deduction，最后 1 到 2 步放 conclusion）。
      - label：对应阶段中文名（如 "前提 / 观察"、"逻辑推演"、"核心结论"）。
      - title：8 到 24 字的直白节点标题，概括这一步的判断。
-     - detail：100 到 260 字的大白话详细阐述，说明这一步的观察依据、如何从上一步自然推导出下一步，保留用户原记录里的真实案例与具体细节。
+     - detail：100 到 260 字的大白话详细阐述，说明这一步的观察依据、如何从上一步自然推导出下一步，保留原观点里的真实案例与具体细节。
    - gapsAndEvolution（逻辑缺口与演进）：2 到 4 条数组（每条 35 到 110 字）。毫不客气地指出当前框架里还没被验证的隐含前提、可能的反例与适用边界、或者下一步值得继续验证与追问的方向。
-   - changeSummary：初次串联写一句“由 X 条零散记录初次串联成形，确立……核心主线”；迭代升级则写明相对上一版的新增洞察或修正点（18 到 60 字）。
+   - changeSummary：初次串联写一句“由 X 条观点初次串联成形，确立……核心主线”；迭代升级则写明相对上一版的新增洞察或修正点（18 到 60 字）。
 5. 严格返回 JSON，不添加任何多余文本。`;
 
 function isPrivateOrReservedIPv4(ip: string): boolean {
@@ -723,7 +724,7 @@ async function fetchViaJinaReader(
   safeUrl: URL
 ): Promise<{ ok: true; title: string; text: string; finalUrl: string } | { ok: false; reason: string }> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 14000);
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
 
   try {
     const response = await fetch(`https://r.jina.ai/${safeUrl.toString()}`, {
@@ -783,7 +784,7 @@ async function fetchViaGeminiUrlContext(
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       }),
-      18000
+      28000
     );
 
     const output = (res.text ?? '').trim();
@@ -1617,21 +1618,19 @@ function getArkModelAttempts(tier: 'primary' | 'high', hasImages = false): Array
 }> {
   if (hasImages && ARK_VISION_MODEL) {
     return [
-      { model: ARK_VISION_MODEL, timeoutMs: 28000 },
-      { model: ARK_VISION_MODEL, timeoutMs: 28000, delayBeforeMs: 650 },
+      { model: ARK_VISION_MODEL, timeoutMs: 65000 },
+      { model: ARK_VISION_MODEL, timeoutMs: 55000, delayBeforeMs: 600 },
     ];
   }
   if (tier === 'high') {
     return [
-      { model: ARK_FALLBACK_MODEL, timeoutMs: 32000 },
-      { model: ARK_FALLBACK_MODEL, timeoutMs: 30000, delayBeforeMs: 700 },
-      { model: ARK_PRIMARY_MODEL, timeoutMs: 28000, delayBeforeMs: 850 },
+      { model: ARK_FALLBACK_MODEL, timeoutMs: 105000 },
+      { model: ARK_PRIMARY_MODEL, timeoutMs: 85000, delayBeforeMs: 500 },
     ];
   }
   return [
-    { model: ARK_PRIMARY_MODEL, timeoutMs: 22000 },
-    { model: ARK_PRIMARY_MODEL, timeoutMs: 22000, delayBeforeMs: 650 },
-    { model: ARK_FALLBACK_MODEL, timeoutMs: 28000, delayBeforeMs: 850 },
+    { model: ARK_PRIMARY_MODEL, timeoutMs: 50000 },
+    { model: ARK_FALLBACK_MODEL, timeoutMs: 70000, delayBeforeMs: 500 },
   ];
 }
 
@@ -2607,9 +2606,8 @@ async function startServer() {
 
         const response = await runWithRetryAndFallback(
           [
-            { model: PRIMARY_MODEL, thinkingLevel: ThinkingLevel.MEDIUM, timeoutMs: 28000 },
-            { model: PRIMARY_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 22000, delayBeforeMs: 650 },
-            { model: FALLBACK_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 26000, delayBeforeMs: 850 },
+            { model: PRIMARY_MODEL, thinkingLevel: ThinkingLevel.MEDIUM, timeoutMs: 80000 },
+            { model: FALLBACK_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 75000, delayBeforeMs: 600 },
           ],
           (attempt) =>
             ai.models.generateContent({
@@ -3263,7 +3261,7 @@ async function startServer() {
 
     const rawRecords: unknown[] = Array.isArray(req.body?.records) ? req.body.records : [];
     const records: IncomingRecordDigest[] = rawRecords
-      .slice(0, 20)
+      .slice(0, 30)
       .map((item) => {
         if (!item || typeof item !== 'object') return null;
         const r = item as {
@@ -3400,9 +3398,8 @@ async function startServer() {
         const ai = createGenAIClient();
         const response = await runWithRetryAndFallback(
           [
-            { model: PRIMARY_MODEL, thinkingLevel: ThinkingLevel.MEDIUM, timeoutMs: 28000 },
-            { model: PRIMARY_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 22000, delayBeforeMs: 650 },
-            { model: FALLBACK_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 26000, delayBeforeMs: 850 },
+            { model: PRIMARY_MODEL, thinkingLevel: ThinkingLevel.MEDIUM, timeoutMs: 80000 },
+            { model: FALLBACK_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 75000, delayBeforeMs: 600 },
           ],
           (attempt) =>
             ai.models.generateContent({
@@ -3605,9 +3602,12 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Sixu server running on http://0.0.0.0:${PORT}`);
   });
+  httpServer.requestTimeout = 240000;
+  httpServer.keepAliveTimeout = 65000;
+  httpServer.headersTimeout = 66000;
 }
 
 startServer();

@@ -11,6 +11,7 @@ import {
   ChatMessage,
   ExtractedMemoryCandidate,
   LibrarySynthesizeResult,
+  LibraryViewpointItem,
   ThoughtRecord,
   ViewpointDocumentContent,
 } from './types';
@@ -112,7 +113,7 @@ export async function requestArchiveSummary(
   signal?: AbortSignal
 ): Promise<ArchiveResult> {
   const timeoutController = new AbortController();
-  const timeoutId = window.setTimeout(() => timeoutController.abort(), 25000);
+  const timeoutId = window.setTimeout(() => timeoutController.abort(), 65000);
 
   const onExternalAbort = () => timeoutController.abort();
   signal?.addEventListener('abort', onExternalAbort, { once: true });
@@ -202,14 +203,20 @@ export async function requestMemoryExtraction(
   }
 }
 
-export async function polishVoiceInput(payload: {
-  rawText?: string;
-  audioBase64?: string;
-  mimeType?: string;
-  sampleRate?: number;
-}): Promise<{ text: string; rawTranscript?: string }> {
+export async function polishVoiceInput(
+  payload: {
+    rawText?: string;
+    audioBase64?: string;
+    mimeType?: string;
+    sampleRate?: number;
+  },
+  signal?: AbortSignal
+): Promise<{ text: string; rawTranscript?: string }> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
 
   try {
     const response = await fetch('/api/voice/polish', {
@@ -235,11 +242,17 @@ export async function polishVoiceInput(payload: {
     };
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') {
+      if (signal?.aborted) {
+        const cancelErr = new Error('已取消语音整理');
+        cancelErr.name = 'AbortError';
+        throw cancelErr;
+      }
       throw new Error('语音整理超时，请重试。');
     }
     throw err;
   } finally {
     window.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -255,14 +268,20 @@ export class ArticleExtractError extends Error {
   }
 }
 
-export async function extractArticlePoints(payload: {
-  input?: string;
-  url?: string;
-  content?: string;
-  images?: ChatImage[];
-}): Promise<ArticleExtractResult> {
+export async function extractArticlePoints(
+  payload: {
+    input?: string;
+    url?: string;
+    content?: string;
+    images?: ChatImage[];
+  },
+  signal?: AbortSignal
+): Promise<ArticleExtractResult> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 50000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 160000);
+
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
 
   const encodedImages = (payload.images ?? [])
     .map(extractBase64Payload)
@@ -303,11 +322,17 @@ export async function extractArticlePoints(payload: {
     };
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') {
-      throw new ArticleExtractError('链接解析或 AI 提取超时，可重试或直接粘贴正文/上传截图。');
+      if (signal?.aborted) {
+        const cancelErr = new Error('已取消文章提取');
+        cancelErr.name = 'AbortError';
+        throw cancelErr;
+      }
+      throw new ArticleExtractError('文章篇幅较长或链接读取超时，请重试，或直接粘贴正文分段拆解。');
     }
     throw err;
   } finally {
     window.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -323,7 +348,7 @@ export async function refineArticlePoint(payload: {
   history?: string[];
 }): Promise<ArticleRefinePointResult> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 26000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 65000);
 
   try {
     const response = await fetch('/api/article/refine-point', {
@@ -367,7 +392,7 @@ export async function requestArticleArchiveMeta(payload: {
   existingMemories: string[];
 }): Promise<ArticleArchiveMetaResult> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 14000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 50000);
 
   try {
     const response = await fetch('/api/article/archive-meta', {
@@ -470,15 +495,39 @@ function formatRecordForSynthesis(record: ThoughtRecord) {
   };
 }
 
+function formatViewpointForSynthesis(vp: LibraryViewpointItem) {
+  const title = vp.theme ? `【${vp.theme}】${vp.claim}` : vp.claim;
+  const content = [
+    `来源记录：《${vp.recordTitle}》`,
+    `核心观点：${vp.claim}`,
+    vp.context ? `细节解释：${vp.context}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    title: title.slice(0, 80),
+    summary: vp.claim.slice(0, 240),
+    tags: vp.tags,
+    content: content.slice(0, 2000),
+  };
+}
+
 export async function synthesizeLibraryViewpoint(payload: {
   mode: 'create' | 'evolve';
-  records: ThoughtRecord[];
+  records?: ThoughtRecord[];
+  viewpoints?: LibraryViewpointItem[];
   currentDoc?: ViewpointDocumentContent & { version: number };
   addedNote?: string;
   tweakInstruction?: string;
 }): Promise<LibrarySynthesizeResult> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 38000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 130000);
+
+  const formattedItems =
+    payload.viewpoints && payload.viewpoints.length > 0
+      ? payload.viewpoints.map(formatViewpointForSynthesis)
+      : (payload.records ?? []).map(formatRecordForSynthesis);
 
   try {
     const response = await fetch('/api/library/synthesize', {
@@ -486,7 +535,7 @@ export async function synthesizeLibraryViewpoint(payload: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         mode: payload.mode,
-        records: payload.records.map(formatRecordForSynthesis),
+        records: formattedItems,
         ...(payload.currentDoc ? { currentDoc: payload.currentDoc } : {}),
         ...(payload.addedNote?.trim() ? { addedNote: payload.addedNote.trim() } : {}),
         ...(payload.tweakInstruction?.trim()
