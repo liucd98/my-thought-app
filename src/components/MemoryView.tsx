@@ -257,17 +257,17 @@ export function MemoryView({
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-8 pt-5 sm:pt-10 pb-28 md:pb-16">
-      <header className="pb-6 border-b border-[#E8E8E4] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="max-w-4xl mx-auto px-4 sm:px-8 pt-6 sm:pt-11 pb-40 md:pb-20">
+      <header className="pb-6 border-b border-[#181715]/[0.08] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-editorial text-[24px] sm:text-[28px] font-semibold tracking-tight text-[#1C1C1A]">
+          <h1 className="font-editorial text-[26px] sm:text-[32px] font-semibold tracking-[-0.02em] text-[#181715] leading-tight">
             Agent 记忆
           </h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-[#787872] tabular-nums">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-[#7A766E] tabular-nums">
             <span>核心画像 {identityFilledCount}/4</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-[#CBC6BC]">·</span>
             <span>风格：{activePresetLabel}</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-[#CBC6BC]">·</span>
             <span>已启用 {activeDynamicCount} 条沉淀记忆</span>
           </div>
         </div>
@@ -280,8 +280,8 @@ export function MemoryView({
             }
             className={`min-h-[40px] px-3.5 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
               memory.enabled
-                ? 'bg-[#1C1C1A] text-white hover:bg-[#32322E]'
-                : 'bg-white text-[#666660] border border-[#DCDCD6] hover:text-[#1C1C1A]'
+                ? 'btn-ink'
+                : 'bg-[#FCFBF8] text-[#666259] border border-[#181715]/[0.1] hover:text-[#181715]'
             }`}
           >
             {memory.enabled ? '对话记忆：已开启' : '对话记忆：已暂停'}
@@ -294,8 +294,8 @@ export function MemoryView({
             }
             className={`min-h-[40px] px-3.5 py-2 rounded-xl text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
               memory.autoLearn
-                ? 'bg-[#ECECE7] text-[#1C1C1A] font-medium hover:bg-[#E2E2DC]'
-                : 'bg-white text-[#8A8A82] border border-[#E6E6E2] hover:text-[#1C1C1A]'
+                ? 'bg-[#EAE6DC] text-[#181715] font-medium hover:bg-[#E1DDD1]'
+                : 'bg-[#FCFBF8] text-[#848078] border border-[#181715]/[0.08] hover:text-[#181715]'
             }`}
           >
             {memory.autoLearn ? '归档自动学习：开' : '归档自动学习：关'}
@@ -304,7 +304,7 @@ export function MemoryView({
       </header>
 
       {/* Layer 1: Core Identity */}
-      <section className="mt-7 bg-white border border-[#E6E6E2] rounded-2xl p-5 sm:p-6">
+      <section className="mt-7 surface-card rounded-2xl p-5 sm:p-6">
         <div className="flex items-baseline justify-between gap-3">
           <div>
             <h2 className="font-editorial text-[18px] font-semibold text-[#1C1C1A]">
@@ -376,16 +376,16 @@ export function MemoryView({
       </section>
 
       {/* Layer 2: Interaction & Response Style */}
-      <section className="mt-5 bg-white border border-[#E6E6E2] rounded-2xl p-5 sm:p-6">
-        <h2 className="font-editorial text-[18px] font-semibold text-[#1C1C1A]">
+      <section className="mt-5 surface-card rounded-2xl p-5 sm:p-6">
+        <h2 className="font-editorial text-[19px] font-semibold text-[#181715]">
           02. 回答风格与交互边界
         </h2>
-        <p className="mt-1 text-[13.5px] text-[#787872]">
+        <p className="mt-1 text-[13.5px] text-[#7A766E]">
           定制 AI 伙伴与你交锋的方式，始终保持零客套、零拍马屁的克制底色。
         </p>
 
         <div className="mt-5">
-          <span className="block text-[12.5px] text-[#666660] mb-2">思维交锋风格</span>
+          <span className="block text-[12.5px] text-[#666259] mb-2">思维交锋风格</span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {STYLE_PRESET_OPTIONS.map((option) => {
               const isSelected = memory.style.preset === option.id;
@@ -394,10 +394,10 @@ export function MemoryView({
                   key={option.id}
                   type="button"
                   onClick={() => updateStyle('preset', option.id)}
-                  className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                  className={`text-left p-4 rounded-xl border transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-[#1C1C1A] text-white border-[#1C1C1A]'
-                      : 'bg-[#FBFBF9] text-[#1C1C1A] border-[#E6E6E2] hover:border-[#BDBDB5]'
+                      ? 'bg-[#181715] text-[#FAF8F3] border-[#181715] shadow-[0_8px_22px_-8px_rgba(24,23,21,0.34)]'
+                      : 'bg-[#FAF8F3] text-[#181715] border-[#181715]/[0.08] hover:border-[#181715]/25 hover:bg-white'
                   }`}
                 >
                   <div className="text-[14px] font-medium">{option.label}</div>
@@ -476,7 +476,7 @@ export function MemoryView({
       </section>
 
       {/* Layer 3: Dynamic Episodic & Cognitive Memories */}
-      <section className="mt-5 bg-white border border-[#E6E6E2] rounded-2xl p-5 sm:p-6">
+      <section className="mt-5 surface-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div>
             <h2 className="font-editorial text-[18px] font-semibold text-[#1C1C1A]">

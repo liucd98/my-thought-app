@@ -9,7 +9,20 @@
     <meta property="og:description" content="极简克制的个人思维与灵感对话记录应用，通过 AI 犀利追问拓展思路，一键自动总结并归档至本地想法库。" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#F7F7F5" />
+
+    <!-- PWA & Mobile Standalone Fullscreen Configuration -->
+    <meta name="theme-color" content="#F4F2EC" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="思绪" />
+    <meta name="application-name" content="思绪" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -17,7 +30,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#F7F7F5] text-[#1C1C1A] antialiased selection:bg-[#1C1C1A] selection:text-[#F7F7F5]">
+  <body class="bg-[#F4F2EC] text-[#181715] antialiased selection:bg-[#181715] selection:text-[#F4F2EC]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

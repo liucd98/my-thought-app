@@ -486,42 +486,44 @@ export function ArticleDeconstructView({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 14 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="fixed inset-0 z-40 bg-[#F7F7F5] flex flex-col"
+      className="fixed inset-0 z-40 editorial-canvas flex flex-col"
     >
-      {/* Compact Sticky Top Bar */}
-      <header className="h-[52px] shrink-0 bg-[#FBFBF9]/95 backdrop-blur-md border-b border-[#E6E6E2] px-3 sm:px-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              extractAbortRef.current?.abort();
-              onClose();
-            }}
-            aria-label="返回记录列表"
-            className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] transition-colors cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <span className="font-editorial text-[16.5px] font-semibold text-[#1C1C1A] truncate">
-            拆解文章/观点
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          {step === 'review' ? (
+      {/* Compact Sticky Top Bar (standalone safe-area ready) */}
+      <header className="shrink-0 pt-safe bg-[#FCFBF8]/92 backdrop-blur-xl border-b border-[#181715]/[0.07]">
+        <div className="h-[54px] px-3 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1 min-w-0">
             <button
               type="button"
-              onClick={handleBackToInput}
-              className="min-h-[38px] px-3 rounded-xl text-[13px] text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => {
+                extractAbortRef.current?.abort();
+                onClose();
+              }}
+              aria-label="返回记录列表"
+              className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#5C5850] hover:text-[#181715] hover:bg-[#EFECE4] transition-colors cursor-pointer shrink-0"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>更换原文</span>
+              <ArrowLeft className="w-5 h-5" />
             </button>
-          ) : (
-            <span className="text-[12.5px] text-[#8A8A82] tabular-nums whitespace-nowrap">
-              第 1 步 / 共 2 步
+            <span className="font-editorial text-[17px] font-semibold text-[#181715] truncate">
+              拆解文章/观点
             </span>
-          )}
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {step === 'review' ? (
+              <button
+                type="button"
+                onClick={handleBackToInput}
+                className="min-h-[38px] px-3 rounded-xl text-[13px] text-[#5C5850] hover:text-[#181715] hover:bg-[#EFECE4] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>更换原文</span>
+              </button>
+            ) : (
+              <span className="text-[12.5px] text-[#848078] tabular-nums whitespace-nowrap">
+                第 1 步 / 共 2 步
+              </span>
+            )}
+          </div>
         </div>
       </header>
 

@@ -234,16 +234,16 @@ export function LibraryView({
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-5 sm:pt-10 pb-40 md:pb-24">
-      <header className="pb-6 border-b border-[#E8E8E4]">
-        <h1 className="font-editorial text-[24px] sm:text-[28px] font-semibold tracking-tight text-[#1C1C1A]">
+    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-6 sm:pt-11 pb-44 md:pb-24">
+      <header className="pb-6 border-b border-[#181715]/[0.08]">
+        <h1 className="font-editorial text-[26px] sm:text-[32px] font-semibold tracking-[-0.02em] text-[#181715] leading-tight">
           想法库
         </h1>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[13.5px] text-[#787872] tabular-nums">
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[13.5px] text-[#7A766E] tabular-nums">
           <span>{viewpointDocs.length} 份成熟观点文档</span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="text-[#CBC6BC]">·</span>
           <span>{allViewpoints.length} 条独立观点</span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="text-[#CBC6BC]">·</span>
           <span>{tagStats.length} 个主题标签</span>
         </div>
       </header>
@@ -275,15 +275,15 @@ export function LibraryView({
                   onClick={() => onSelectTag(null)}
                   className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl text-[13.5px] transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                     activeTag === null
-                      ? 'text-white font-medium'
-                      : 'bg-white text-[#595954] border border-[#E6E6E2] hover:border-[#C2C2BA] hover:text-[#1C1C1A]'
+                      ? 'text-[#FAF8F3] font-medium'
+                      : 'bg-[#FCFBF8] text-[#5C5850] border border-[#181715]/[0.08] hover:border-[#181715]/25 hover:text-[#181715]'
                   }`}
                 >
                   {activeTag === null && (
                     <motion.span
                       layoutId="library-tag-active"
                       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-xl bg-[#1C1C1A]"
+                      className="absolute inset-0 rounded-xl bg-[#181715] shadow-[0_3px_10px_-2px_rgba(24,23,21,0.28)]"
                     />
                   )}
                   <span className="relative z-10">全部 {allViewpoints.length}</span>
@@ -298,20 +298,20 @@ export function LibraryView({
                       onClick={() => onSelectTag(isSelected ? null : tag)}
                       className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl text-[13.5px] transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                         isSelected
-                          ? 'text-white font-medium'
-                          : 'bg-white text-[#595954] border border-[#E6E6E2] hover:border-[#C2C2BA] hover:text-[#1C1C1A]'
+                          ? 'text-[#FAF8F3] font-medium'
+                          : 'bg-[#FCFBF8] text-[#5C5850] border border-[#181715]/[0.08] hover:border-[#181715]/25 hover:text-[#181715]'
                       }`}
                     >
                       {isSelected && (
                         <motion.span
                           layoutId="library-tag-active"
                           transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-xl bg-[#1C1C1A]"
+                          className="absolute inset-0 rounded-xl bg-[#181715] shadow-[0_3px_10px_-2px_rgba(24,23,21,0.28)]"
                         />
                       )}
                       <span className="relative z-10">
                         #{tag}{' '}
-                        <span className={isSelected ? 'text-white/70' : 'text-[#9A9A92]'}>
+                        <span className={isSelected ? 'text-white/70' : 'text-[#969188]'}>
                           {count}
                         </span>
                       </span>
@@ -379,44 +379,44 @@ export function LibraryView({
                           setOpenDocId(doc.id);
                         }
                       }}
-                      className="group rounded-2xl bg-white border border-[#E4E4DF] hover:border-[#1C1C1A] hover:-translate-y-0.5 hover:shadow-[0_6px_20px_rgba(28,28,26,0.05)] p-5 transition-all duration-200 cursor-pointer flex flex-col justify-between"
+                      className="group surface-card-interactive rounded-2xl p-5 sm:p-6 cursor-pointer flex flex-col justify-between"
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-2 text-[12px] text-[#787872] tabular-nums">
+                        <div className="flex items-center justify-between gap-2 text-[12px] text-[#848078] tabular-nums">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono font-semibold text-[#1C1C1A]">
+                            <span className="font-mono font-semibold text-[#181715]">
                               V{doc.currentVersion}
                             </span>
-                            <span aria-hidden="true">·</span>
+                            <span aria-hidden="true" className="text-[#CBC6BC]">·</span>
                             <span className="truncate">{formatRecordDate(doc.updatedAt)}</span>
                           </div>
-                          <span className="inline-flex items-center gap-1 text-[#5E6B63] shrink-0 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 text-[#3D5A4C] shrink-0 whitespace-nowrap">
                             <History className="w-3 h-3" />
                             <span>{doc.versions.length} 个版本</span>
                           </span>
                         </div>
 
-                        <h3 className="mt-2 font-editorial text-[17.5px] font-semibold text-[#1C1C1A] leading-snug group-hover:text-black text-balance">
+                        <h3 className="mt-2.5 font-editorial text-[18px] font-semibold text-[#181715] leading-snug group-hover:text-black text-balance">
                           {latest.content.title}
                         </h3>
 
-                        <p className="mt-2 text-[13.5px] leading-[1.7] text-[#595954] line-clamp-2">
+                        <p className="mt-2 text-[14px] leading-[1.75] text-[#4F4D47] line-clamp-2">
                           {latest.content.coreProposition}
                         </p>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-[#F1F1ED] flex items-center justify-between gap-2 text-[12px]">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#5E6B63] min-w-0">
+                      <div className="mt-4 pt-3.5 border-t border-[#181715]/[0.055] flex items-center justify-between gap-2 text-[12px]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#3D5A4C] min-w-0">
                           {latest.content.tags.map((t) => (
                             <span key={t}>#{t}</span>
                           ))}
                           {linkedCount > 0 && (
-                            <span className="text-[#9A9A92] tabular-nums">
+                            <span className="text-[#969188] tabular-nums">
                               · 串联 {linkedCount} 条观点
                             </span>
                           )}
                         </div>
-                        <span className="inline-flex items-center gap-0.5 text-[#1C1C1A] font-medium shrink-0 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
+                        <span className="inline-flex items-center gap-0.5 text-[#181715] font-medium shrink-0 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
                           <span>打开</span>
                           <ArrowUpRight className="w-3.5 h-3.5" />
                         </span>
@@ -496,10 +496,10 @@ export function LibraryView({
                           toggleSelectViewpoint(vp.id);
                         }
                       }}
-                      className={`rounded-2xl border p-4 sm:p-5 transition-all duration-200 cursor-pointer flex items-start gap-3.5 ${
+                      className={`rounded-2xl p-4 sm:p-5 cursor-pointer flex items-start gap-3.5 ${
                         isChecked
-                          ? 'bg-white border-[#1C1C1A] shadow-[0_4px_16px_rgba(28,28,26,0.08)]'
-                          : 'bg-white border-[#E6E6E2] hover:border-[#C5C5BD] hover:-translate-y-0.5 hover:shadow-[0_4px_14px_rgba(28,28,26,0.04)]'
+                          ? 'bg-[#FCFBF8] border border-[#181715] ring-1 ring-[#181715]/10 shadow-[0_10px_26px_-10px_rgba(24,23,21,0.16)]'
+                          : 'surface-card-interactive'
                       }`}
                     >
                       {/* Tactile Checkbox */}
@@ -508,8 +508,8 @@ export function LibraryView({
                         transition={{ duration: 0.18 }}
                         className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                           isChecked
-                            ? 'bg-[#1C1C1A] border-[#1C1C1A] text-white'
-                            : 'bg-[#FBFBF9] border-[#CFCFC7]'
+                            ? 'bg-[#181715] border-[#181715] text-[#FAF8F3]'
+                            : 'bg-white border-[#CFCAC0]'
                         }`}
                       >
                         {isChecked && <Check className="w-3.5 h-3.5" strokeWidth={2.5} />}
@@ -519,11 +519,11 @@ export function LibraryView({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             {vp.theme && (
-                              <p className="text-[11.5px] font-medium text-[#5E6B63] tracking-wide mb-0.5 truncate">
+                              <p className="text-[11.5px] font-medium text-[#3D5A4C] tracking-wide mb-0.5 truncate">
                                 {vp.theme}
                               </p>
                             )}
-                            <h3 className="font-editorial text-[15.5px] sm:text-[16px] font-semibold text-[#1C1C1A] leading-snug">
+                            <h3 className="font-editorial text-[16px] sm:text-[16.5px] font-semibold text-[#181715] leading-snug">
                               {vp.claim}
                             </h3>
                           </div>
@@ -535,7 +535,7 @@ export function LibraryView({
                                 e.stopPropagation();
                                 onOpenRecord(parentRecord);
                               }}
-                              className="shrink-0 text-[12px] text-[#8A8A82] hover:text-[#1C1C1A] px-2 py-1 -mr-1 rounded-lg hover:bg-[#F2F2EE] transition-colors cursor-pointer whitespace-nowrap"
+                              className="shrink-0 text-[12px] text-[#848078] hover:text-[#181715] px-2 py-1 -mr-1 rounded-lg hover:bg-[#EFECE4] transition-colors cursor-pointer whitespace-nowrap"
                             >
                               原记录
                             </button>
@@ -543,20 +543,22 @@ export function LibraryView({
                         </div>
 
                         {vp.context && (
-                          <p className="mt-2 text-[13.5px] leading-[1.68] text-[#595954] line-clamp-3">
+                          <p className="mt-2 text-[13.5px] leading-[1.72] text-[#4F4D47] line-clamp-3">
                             {vp.context}
                           </p>
                         )}
 
-                        <div className="mt-3 pt-2.5 border-t border-[#F3F3EF] flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#8A8A82] tabular-nums">
-                          <span className="truncate max-w-[180px] sm:max-w-[240px] text-[#6E6E68]">
+                        <div className="mt-3 pt-2.5 border-t border-[#181715]/[0.055] flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#848078] tabular-nums">
+                          <span className="truncate max-w-[180px] sm:max-w-[240px] text-[#666259]">
                             出自《{vp.recordTitle}》
                           </span>
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true" className="text-[#CBC6BC]">·</span>
                           <span>{formatRecordDate(vp.createdAt)}</span>
-                          {vp.tags.length > 0 && <span aria-hidden="true">·</span>}
+                          {vp.tags.length > 0 && (
+                            <span aria-hidden="true" className="text-[#CBC6BC]">·</span>
+                          )}
                           {vp.tags.map((tag) => (
-                            <span key={tag} className="text-[#5E6B63]">
+                            <span key={tag} className="text-[#3D5A4C]">
                               #{tag}
                             </span>
                           ))}
@@ -579,9 +581,9 @@ export function LibraryView({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className="fixed bottom-[64px] md:bottom-6 left-0 md:left-60 right-0 z-30 px-4 pointer-events-none"
+            className="fixed bottom-[calc(64px+env(safe-area-inset-bottom,0px))] md:bottom-6 left-0 md:left-64 right-0 z-30 px-4 pointer-events-none"
           >
-            <div className="max-w-3xl mx-auto pointer-events-auto rounded-2xl bg-[#1C1C1A] text-[#FBFBF9] shadow-[0_12px_32px_rgba(28,28,26,0.22)] px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+            <div className="max-w-3xl mx-auto pointer-events-auto rounded-2xl bg-[#181715] text-[#FAF8F3] shadow-[0_16px_38px_rgba(24,23,21,0.28)] border border-white/[0.08] px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0 text-[13.5px] tabular-nums">
                 <span className="font-medium truncate">
                   已勾选 {selectedViewpointIds.length} 条观点

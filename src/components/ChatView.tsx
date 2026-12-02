@@ -966,7 +966,7 @@ export function ChatView({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 14 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="fixed inset-0 z-40 flex flex-col bg-[#F7F7F5]"
+      className="fixed inset-0 z-40 flex flex-col editorial-canvas"
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDraggingFiles) setIsDraggingFiles(true);
@@ -977,7 +977,8 @@ export function ChatView({
       }}
       onDrop={handleDrop}
     >
-      <header className="shrink-0 h-[56px] bg-[#FBFBF9]/95 backdrop-blur-md border-b border-[#E6E6E2] px-3 sm:px-6 flex items-center justify-between gap-2 relative">
+      <header className="shrink-0 pt-safe bg-[#FCFBF8]/92 backdrop-blur-xl border-b border-[#181715]/[0.07] relative">
+        <div className="h-[56px] px-3 sm:px-6 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
@@ -987,7 +988,7 @@ export function ChatView({
               voiceAbortRef.current?.abort();
               onBack(messages, input, pendingImages);
             }}
-            className="min-h-[44px] min-w-[44px] -ml-1 px-2 rounded-xl flex items-center gap-1.5 text-[14px] text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] min-w-[44px] -ml-1 px-2 rounded-xl flex items-center gap-1.5 text-[14px] text-[#5C5850] hover:text-[#181715] hover:bg-[#EFECE4] transition-colors cursor-pointer whitespace-nowrap"
             aria-label="返回并自动归档"
           >
             <ArrowLeft className="w-[18px] h-[18px] shrink-0" />
@@ -999,12 +1000,12 @@ export function ChatView({
           type="button"
           onClick={() => setShowMemoryMenu((prev) => !prev)}
           aria-expanded={showMemoryMenu}
-          className="min-h-[40px] px-2.5 rounded-xl hover:bg-[#EFEFEC] transition-colors flex flex-col items-center justify-center min-w-0 cursor-pointer"
+          className="min-h-[40px] px-2.5 rounded-xl hover:bg-[#EFECE4] transition-colors flex flex-col items-center justify-center min-w-0 cursor-pointer"
         >
-          <span className="font-editorial text-[15.5px] font-semibold text-[#1C1C1A] leading-tight truncate">
+          <span className="font-editorial text-[16px] font-semibold text-[#181715] leading-tight truncate">
             {isContinuingExisting ? '继续追问' : '新建灵感'}
           </span>
-          <span className="text-[11px] text-[#787872] leading-tight mt-0.5 truncate max-w-[160px] sm:max-w-[260px]">
+          <span className="text-[11px] text-[#7A766E] leading-tight mt-0.5 truncate max-w-[160px] sm:max-w-[260px]">
             {memory.enabled
               ? `${activePresetLabel} · ${activeDynamicCount} 条记忆生效`
               : `${activePresetLabel} · 记忆已暂停`}
@@ -1018,7 +1019,7 @@ export function ChatView({
               onClick={handleClearSession}
               aria-label="清空当前对话"
               title="清空当前对话"
-              className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-[#8A8A82] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-[#848078] hover:text-[#181715] hover:bg-[#EFECE4] transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
             </button>
@@ -1029,8 +1030,8 @@ export function ChatView({
             disabled={!canArchive}
             className={`min-h-[38px] px-3.5 sm:px-4 rounded-xl text-[13.5px] font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
               canArchive
-                ? 'bg-[#1C1C1A] text-white hover:bg-[#32322E] active:scale-[0.98] cursor-pointer'
-                : 'bg-[#E6E6E2] text-[#9A9A92] cursor-not-allowed'
+                ? 'btn-ink active:scale-[0.98] cursor-pointer'
+                : 'bg-[#E6E2D8] text-[#9A958B] cursor-not-allowed'
             }`}
           >
             {isArchiving ? (
@@ -1045,6 +1046,7 @@ export function ChatView({
               </>
             )}
           </button>
+        </div>
         </div>
 
         {/* Compact quick-adjust popover for memory & response style */}

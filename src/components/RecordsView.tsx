@@ -1,6 +1,6 @@
 import { ArrowRight, FileText, Search, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DraftSession, ThoughtRecord } from '../types';
 import { RecordCard } from './RecordCard';
 
@@ -15,6 +15,8 @@ interface RecordsViewProps {
   onResumeDraft: () => void;
 }
 
+type RecordFilterKind = 'all' | 'dialogue' | 'article';
+
 export function RecordsView({
   records,
   highlightedId,
@@ -26,12 +28,50 @@ export function RecordsView({
   onResumeDraft,
 }: RecordsViewProps) {
   const [query, setQuery] = useState('');
+  const [filterKind, setFilterKind] = useState<RecordFilterKind>('all');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Desktop quick search shortcut: Cmd/Ctrl + K or "/"
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInputFocused =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === '/' && !isInputFocused) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape' && document.activeElement === searchInputRef.current) {
+        if (query) setQuery('');
+        searchInputRef.current?.blur();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [query]);
+
+  const counts = useMemo(() => {
+    let article = 0;
+    let dialogue = 0;
+    for (const r of records) {
+      if (r.kind === 'article') article += 1;
+      else dialogue += 1;
+    }
+    return { all: records.length, dialogue, article };
+  }, [records]);
 
   const filteredRecords = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return records;
-    return records.filter(
-      (r) =>
+    return records.filter((r) => {
+      if (filterKind === 'article' && r.kind !== 'article') return false;
+      if (filterKind === 'dialogue' && r.kind === 'article') return false;
+      if (!q) return true;
+      return (
         r.title.toLowerCase().includes(q) ||
         r.summary.toLowerCase().includes(q) ||
         r.tags.some((t) => t.toLowerCase().includes(q)) ||
@@ -44,109 +84,171 @@ export function RecordsView({
         ) ??
           false) ||
         (r.articleMeta?.structuredContent.toLowerCase().includes(q) ?? false)
-    );
-  }, [records, query]);
+      );
+    });
+  }, [records, query, filterKind]);
 
-  const hasDraft = Boolean(draft && (draft.messages.length > 0 || draft.inputDraft.trim().length > 0));
+  const hasDraft = Boolean(
+    draft && (draft.messages.length > 0 || draft.inputDraft.trim().length > 0)
+  );
+
+  const filterTabs: Array<{ id: RecordFilterKind; label: string; count: number }> = [
+    { id: 'all', label: '全部', count: counts.all },
+    { id: 'dialogue', label: '灵感对话', count: counts.dialogue },
+    { id: 'article', label: '文章拆解', count: counts.article },
+  ];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-5 sm:pt-10 pb-36 md:pb-16">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E8E8E4]">
-        <div>
-          <h1 className="font-editorial text-[24px] sm:text-[28px] font-semibold tracking-tight text-[#1C1C1A] text-balance">
-            记录列表
-          </h1>
-          <p className="mt-1 text-[13.5px] text-[#787872] tabular-nums">
-            共 {records.length} 条归档灵感，按时间倒序排列
-          </p>
-        </div>
+    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-6 sm:pt-11 pb-40 md:pb-20">
+      {/* Editorial Masthead */}
+      <header className="pb-6 border-b border-[#181715]/[0.08]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-editorial text-[26px] sm:text-[32px] font-semibold tracking-[-0.02em] text-[#181715] text-balance leading-tight">
+              记录列表
+            </h1>
+            <p className="mt-1.5 text-[13.5px] text-[#7A766E] tabular-nums">
+              共 {records.length} 条思维归档，按时间倒序沉淀
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-[#9A9A92] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-[#969188] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="检索标题、观点、标签或片段..."
+              placeholder="检索标题、观点或标签…"
               aria-label="检索历史灵感记录"
-              className="w-full h-[42px] pl-10 pr-9 rounded-xl bg-white border border-[#E6E6E2] text-[14px] text-[#1C1C1A] placeholder:text-[#A3A39B] focus:outline-none focus:border-[#1C1C1A] transition-colors"
+              className="w-full h-[42px] pl-10 pr-14 rounded-xl bg-[#FCFBF8] border border-[#181715]/[0.09] text-[14px] text-[#181715] placeholder:text-[#A09B92] shadow-[0_1px_2px_rgba(24,23,21,0.025)] focus:outline-none focus:border-[#181715]/45 focus:bg-white transition-all"
             />
-            {query && (
+            {query ? (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="清除搜索"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#8A8A82] hover:text-[#1C1C1A] cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[#848078] hover:text-[#181715] hover:bg-[#EFECE4] transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
+            ) : (
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#F0EDE5] text-[#848078] font-mono text-[11px] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none select-none">
+                ⌘K
+              </kbd>
             )}
           </div>
         </div>
+
+        {/* Interactive Source Filter Segmented Control */}
+        {records.length > 0 && (
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#EAE6DC]/80 border border-[#181715]/[0.05]">
+              {filterTabs.map((tab) => {
+                const isActive = filterKind === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterKind(tab.id)}
+                    className={`relative min-h-[34px] px-3.5 py-1 rounded-lg text-[13px] transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                      isActive
+                        ? 'text-[#181715] font-medium'
+                        : 'text-[#6D6960] hover:text-[#181715]'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="records-kind-filter"
+                        transition={{ type: 'spring', stiffness: 460, damping: 35 }}
+                        className="absolute inset-0 rounded-lg bg-[#FCFBF8] shadow-[0_1px_3px_rgba(24,23,21,0.08)] ring-1 ring-[#181715]/[0.04]"
+                      />
+                    )}
+                    <span className="relative z-10">
+                      {tab.label}{' '}
+                      <span className={isActive ? 'text-[#848078]' : 'text-[#9E9990]'}>
+                        {tab.count}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </header>
 
+      {/* Draft Resume Banner */}
       {hasDraft && (
         <motion.div
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-5 bg-[#EFEFEC] border border-[#E3E3DE] rounded-2xl px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3"
+          className="mt-5 bg-[#EDE9DF] border border-[#DFD9CC] rounded-2xl px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3"
         >
           <div className="min-w-0">
-            <p className="text-[13.5px] font-medium text-[#1C1C1A] truncate">
+            <p className="text-[13.5px] font-medium text-[#181715] truncate">
               有未归档的灵感草稿
             </p>
-            <p className="text-[12.5px] text-[#6E6E68] truncate mt-0.5">
+            <p className="text-[12.5px] text-[#666259] truncate mt-0.5">
               {draft?.messages[draft.messages.length - 1]?.text || draft?.inputDraft}
             </p>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.96 }}
             onClick={onResumeDraft}
-            className="shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1C1C1A] text-white text-[13px] font-medium flex items-center gap-1.5 hover:bg-[#32322E] active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
+            className="btn-ink shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-xl text-[13px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <span>继续对话</span>
             <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          </motion.button>
         </motion.div>
       )}
 
+      {/* Feed Content */}
       {records.length === 0 ? (
-        <div className="mt-16 text-center max-w-sm mx-auto py-10">
-          <p className="font-editorial text-[19px] font-medium text-[#1C1C1A]">
+        <div className="mt-14 surface-card rounded-3xl text-center max-w-lg mx-auto px-6 py-12">
+          <p className="font-editorial text-[21px] font-semibold text-[#181715]">
             还没有归档的灵感
           </p>
-          <p className="mt-2.5 text-[14px] leading-relaxed text-[#787872]">
+          <p className="mt-2.5 text-[14px] leading-[1.75] text-[#6D6960]">
             记下一个零散的念头，和 AI 做几轮简短犀利的对话，或拆解一篇启发你的长文章收进这里。
           </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-            <button
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.97 }}
               onClick={onNewInspiration}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1C1C1A] text-white text-[14px] font-medium hover:bg-[#32322E] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="btn-ink min-h-[44px] px-5 py-2.5 rounded-xl text-[14px] font-medium transition-colors cursor-pointer whitespace-nowrap"
             >
               写下第一条灵感
-            </button>
-            <button
+            </motion.button>
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.97 }}
               onClick={onDeconstructArticle}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-[#DCDCD6] text-[#1C1C1A] text-[14px] font-medium hover:border-[#1C1C1A] active:scale-[0.98] transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-[#181715]/[0.12] text-[#181715] text-[14px] font-medium hover:border-[#181715]/35 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <FileText className="w-4 h-4" />
+              <FileText className="w-4 h-4 text-[#3D5A4C]" />
               <span>拆解文章/观点</span>
-            </button>
+            </motion.button>
           </div>
         </div>
       ) : filteredRecords.length === 0 ? (
-        <div className="mt-16 text-center py-10">
-          <p className="text-[15px] text-[#595954]">没有找到与“{query}”相关的记录</p>
+        <div className="mt-14 text-center py-12">
+          <p className="text-[15px] text-[#5C5850]">
+            {query ? `没有找到与“${query}”相关的记录` : '该分类下暂时还没有记录'}
+          </p>
           <button
             type="button"
-            onClick={() => setQuery('')}
-            className="mt-3 text-[13.5px] text-[#1C1C1A] underline underline-offset-4 hover:opacity-75 cursor-pointer"
+            onClick={() => {
+              setQuery('');
+              setFilterKind('all');
+            }}
+            className="mt-3 text-[13.5px] text-[#181715] underline underline-offset-4 hover:opacity-75 cursor-pointer"
           >
-            清空筛选条件
+            重置筛选条件
           </button>
         </div>
       ) : (

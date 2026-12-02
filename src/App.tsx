@@ -6,10 +6,13 @@ import {
   ArticleBackgroundArchivePayload,
   ArticleDeconstructView,
 } from './components/ArticleDeconstructView';
+import { BrandMark } from './components/BrandMark';
 import { ChatView } from './components/ChatView';
 import { LibraryView } from './components/LibraryView';
 import { MemoryView } from './components/MemoryView';
 import { MobileBottomNav, Sidebar } from './components/Navigation';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { RecordDetailModal } from './components/RecordDetailModal';
 import { RecordsView } from './components/RecordsView';
 import { SettingsView } from './components/SettingsView';
@@ -726,7 +729,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-dvh bg-[#F7F7F5] text-[#1C1C1A] flex flex-col md:flex-row">
+      <div className="min-h-dvh editorial-canvas text-[#181715] flex flex-col md:flex-row">
         <Sidebar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
@@ -738,17 +741,27 @@ export default function App() {
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="md:hidden sticky top-0 z-20 h-[48px] bg-[#F7F7F5]/92 backdrop-blur-md border-b border-[#E8E8E4] px-4 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => setActiveTab('records')}
-              className="font-editorial text-[18px] font-semibold tracking-tight text-[#1C1C1A] whitespace-nowrap cursor-pointer"
-            >
-              思绪
-            </button>
-            <span className="text-[12px] text-[#8A8A82] tabular-nums whitespace-nowrap">
-              {records.length} 灵感 · {activeMemoryCount} 记忆
-            </span>
+          {/* Mobile Standalone-Safe Translucent Top Bar */}
+          <header className="md:hidden sticky top-0 z-20 pt-safe bg-[#F4F2EC]/86 backdrop-blur-xl border-b border-[#181715]/[0.065]">
+            <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('records')}
+                className="inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#181715]/20 rounded-lg cursor-pointer"
+              >
+                <BrandMark size="sm" />
+                <span className="font-editorial text-[18px] font-semibold tracking-[-0.015em] text-[#181715] whitespace-nowrap">
+                  思绪
+                </span>
+              </button>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <PWAInstallButton variant="compact" />
+                <span className="text-[12px] text-[#848078] tabular-nums whitespace-nowrap">
+                  {records.length} 灵感 · {activeMemoryCount} 记忆
+                </span>
+              </div>
+            </div>
           </header>
 
           <main className="flex-1">
@@ -817,23 +830,23 @@ export default function App() {
         <AnimatePresence>
           {showFloatingActions && (
             <>
-              {/* Mobile peer-level dual-action floating dock above MobileBottomNav */}
+              {/* Mobile peer-level dual-action floating dock above MobileBottomNav (safe-area aware) */}
               <motion.div
                 key="mobile-action-dock"
                 initial={{ opacity: 0, y: 18, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 16, scale: 0.97 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="md:hidden fixed bottom-[66px] left-4 right-4 z-30 pointer-events-none flex justify-center"
+                className="md:hidden fixed bottom-[calc(64px+env(safe-area-inset-bottom,0px))] left-4 right-4 z-30 pointer-events-none flex justify-center"
               >
-                <div className="pointer-events-auto w-full max-w-sm p-1.5 rounded-2xl bg-[#FBFBF9]/92 backdrop-blur-md border border-[#E2E2DC] shadow-[0_10px_28px_rgba(28,28,26,0.12)] grid grid-cols-2 gap-1.5">
+                <div className="pointer-events-auto w-full max-w-sm p-1.5 rounded-[20px] bg-[#FCFBF8]/92 backdrop-blur-xl border border-[#181715]/[0.09] shadow-[0_14px_34px_-8px_rgba(24,23,21,0.18)] grid grid-cols-2 gap-1.5">
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.96 }}
                     onClick={() => setIsDeconstructing(true)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-[#E6E6E2] text-[#1C1C1A] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:border-[#1C1C1A] transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-2 rounded-[14px] bg-white border border-[#181715]/[0.08] text-[#181715] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:border-[#181715]/30 transition-colors cursor-pointer whitespace-nowrap shadow-[0_1px_2px_rgba(24,23,21,0.03)]"
                   >
-                    <FileText className="w-4 h-4 shrink-0 text-[#5E6B63]" strokeWidth={2} />
+                    <FileText className="w-4 h-4 shrink-0 text-[#3D5A4C]" strokeWidth={2} />
                     <span>拆解文章/观点</span>
                   </motion.button>
 
@@ -841,7 +854,7 @@ export default function App() {
                     type="button"
                     whileTap={{ scale: 0.96 }}
                     onClick={handleOpenNewChat}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#1C1C1A] text-[#FBFBF9] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#32322E] transition-colors cursor-pointer whitespace-nowrap"
+                    className="btn-ink min-h-[44px] px-3 py-2 rounded-[14px] text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4 shrink-0" strokeWidth={2.2} />
                     <span>新建灵感</span>
@@ -860,7 +873,7 @@ export default function App() {
                 whileTap={{ scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                 onClick={handleOpenNewChat}
-                className="hidden md:inline-flex fixed bottom-8 right-8 z-30 min-h-[48px] px-5 py-3 rounded-full bg-[#1C1C1A] text-[#FBFBF9] text-[14.5px] font-medium shadow-[0_8px_24px_rgba(28,28,26,0.18)] hover:bg-[#32322E] transition-colors items-center gap-2 cursor-pointer whitespace-nowrap"
+                className="btn-ink hidden md:inline-flex fixed bottom-8 right-8 z-30 min-h-[48px] px-5 py-3 rounded-full text-[14.5px] font-medium transition-colors items-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-[18px] h-[18px] shrink-0" strokeWidth={2.2} />
                 <span>新建灵感</span>
@@ -913,6 +926,8 @@ export default function App() {
           onTagClick={handleSelectTagFromAnywhere}
         />
 
+        <OfflineIndicator />
+
         <AnimatePresence>
           {toast && (
             <motion.div
@@ -923,7 +938,7 @@ export default function App() {
               transition={{ type: 'spring', stiffness: 460, damping: 32 }}
               role="status"
               aria-live="polite"
-              className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl bg-[#1C1C1A] text-[#FBFBF9] text-[13.5px] shadow-[0_10px_28px_rgba(28,28,26,0.2)] whitespace-nowrap max-w-[92vw] truncate"
+              className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[65] px-4 py-2.5 rounded-2xl bg-[#181715] text-[#FAF8F3] text-[13.5px] shadow-[0_14px_34px_rgba(24,23,21,0.24)] border border-white/[0.08] whitespace-nowrap max-w-[92vw] truncate"
             >
               {toast}
             </motion.div>

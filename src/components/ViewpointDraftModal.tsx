@@ -41,28 +41,30 @@ export function ViewpointDraftModal({
       role="dialog"
       aria-modal="true"
       aria-label="待审核观点草稿"
-      className="fixed inset-0 z-[60] bg-[#F7F7F5] flex flex-col"
+      className="fixed inset-0 z-[60] editorial-canvas flex flex-col"
     >
       {/* Top Bar */}
-      <header className="h-[54px] shrink-0 bg-[#FBFBF9]/95 backdrop-blur-md border-b border-[#E6E6E2] px-3 sm:px-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onDiscard}
-            disabled={isRegenerating}
-            className="min-h-[40px] px-2.5 -ml-1 rounded-xl text-[13.5px] text-[#6E6E68] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
-          >
-            <X className="w-4 h-4 shrink-0" />
-            <span>放弃草稿</span>
-          </button>
-        </div>
+      <header className="shrink-0 pt-safe bg-[#FCFBF8]/92 backdrop-blur-xl border-b border-[#181715]/[0.07]">
+        <div className="h-[54px] px-3 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onDiscard}
+              disabled={isRegenerating}
+              className="min-h-[40px] px-2.5 -ml-1 rounded-xl text-[13.5px] text-[#666259] hover:text-[#181715] hover:bg-[#EFECE4] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+            >
+              <X className="w-4 h-4 shrink-0" />
+              <span>放弃草稿</span>
+            </button>
+          </div>
 
-        <div className="flex items-center gap-2 text-[12.5px] text-[#8C6223] whitespace-nowrap tabular-nums">
-          <span>待审核草稿</span>
-          <span aria-hidden="true" className="text-[#CFC9BD]">
-            ·
-          </span>
-          <span>{isEvolving ? `拟升级为 V${targetVersion}` : `拟存为 V${targetVersion}`}</span>
+          <div className="flex items-center gap-2 text-[12.5px] text-[#8C6223] whitespace-nowrap tabular-nums">
+            <span>待审核草稿</span>
+            <span aria-hidden="true" className="text-[#CFC9BD]">
+              ·
+            </span>
+            <span>{isEvolving ? `拟升级为 V${targetVersion}` : `拟存为 V${targetVersion}`}</span>
+          </div>
         </div>
       </header>
 

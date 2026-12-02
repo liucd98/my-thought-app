@@ -249,65 +249,67 @@ export function ViewpointDocModal({
         role="dialog"
         aria-modal="true"
         aria-label={activeSnapshot.content.title}
-        className="fixed inset-0 z-50 bg-[#F7F7F5] flex flex-col"
+        className="fixed inset-0 z-50 editorial-canvas flex flex-col"
       >
-        {/* Sticky Top Bar */}
-        <header className="h-[54px] shrink-0 bg-[#FBFBF9]/95 backdrop-blur-md border-b border-[#E6E6E2] px-3 sm:px-6 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[42px] px-2 -ml-1 rounded-xl text-[13.5px] text-[#595954] hover:text-[#1C1C1A] hover:bg-[#EFEFEC] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>返回想法库</span>
-          </button>
-
-          <div className="flex items-center gap-1.5 shrink-0">
+        {/* Sticky Top Bar (standalone safe-area ready) */}
+        <header className="shrink-0 pt-safe bg-[#FCFBF8]/92 backdrop-blur-xl border-b border-[#181715]/[0.07]">
+          <div className="h-[54px] px-3 sm:px-6 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setShowHistory((v) => !v)}
-              aria-expanded={showHistory}
-              className={`min-h-[38px] px-3 rounded-xl border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                showHistory
-                  ? 'bg-[#1C1C1A] border-[#1C1C1A] text-white'
-                  : 'bg-white border-[#E2E2DC] text-[#1C1C1A] hover:border-[#1C1C1A]'
-              }`}
+              onClick={onClose}
+              className="min-h-[42px] px-2 -ml-1 rounded-xl text-[13.5px] text-[#5C5850] hover:text-[#181715] hover:bg-[#EFECE4] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <History className="w-3.5 h-3.5 shrink-0" />
-              <span>V{doc.currentVersion} · 查看历史</span>
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>返回想法库</span>
             </button>
 
-            {confirmDelete ? (
-              <div className="flex items-center gap-1.5 ml-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDeleteDoc(doc.id);
-                    onClose();
-                  }}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-[#8F2D24] text-white text-[12.5px] font-medium hover:bg-[#73231C] cursor-pointer whitespace-nowrap"
-                >
-                  确认删除
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="min-h-[36px] px-2 rounded-lg text-[12.5px] text-[#6E6E68] hover:bg-[#EFEFEC] cursor-pointer whitespace-nowrap"
-                >
-                  取消
-                </button>
-              </div>
-            ) : (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setConfirmDelete(true)}
-                aria-label="删除观点文档"
-                title="删除观点文档"
-                className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-[#8A8A82] hover:text-[#8F2D24] hover:bg-[#FDF4F3] transition-colors cursor-pointer"
+                onClick={() => setShowHistory((v) => !v)}
+                aria-expanded={showHistory}
+                className={`min-h-[38px] px-3 rounded-xl border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  showHistory
+                    ? 'bg-[#181715] border-[#181715] text-[#FAF8F3]'
+                    : 'bg-white border-[#181715]/[0.09] text-[#181715] hover:border-[#181715]/35'
+                }`}
               >
-                <Trash2 className="w-4 h-4" />
+                <History className="w-3.5 h-3.5 shrink-0" />
+                <span>V{doc.currentVersion} · 查看历史</span>
               </button>
-            )}
+
+              {confirmDelete ? (
+                <div className="flex items-center gap-1.5 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteDoc(doc.id);
+                      onClose();
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[#8F2D24] text-white text-[12.5px] font-medium hover:bg-[#73231C] cursor-pointer whitespace-nowrap"
+                  >
+                    确认删除
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="min-h-[36px] px-2 rounded-lg text-[12.5px] text-[#666259] hover:bg-[#EFECE4] cursor-pointer whitespace-nowrap"
+                  >
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  aria-label="删除观点文档"
+                  title="删除观点文档"
+                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-[#848078] hover:text-[#8F2D24] hover:bg-[#FDF4F3] transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         </header>
 
